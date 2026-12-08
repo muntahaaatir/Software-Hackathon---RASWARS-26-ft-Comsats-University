@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gitwise — read any GitHub repository like a map</title>
+  <meta name="description" content="Paste a GitHub link and see its history as a map: a branch graph, plain-English explanations of every change, a dependency map and a chatbot that answers with evidence.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314213d'/%3E%3Cpath d='M9 5v22' stroke='%23e4572e' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M9 20c0-6 4-8 10-8h5' stroke='%232e86ab' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='20' r='4' fill='%23fff'/%3E%3Ccircle cx='23' cy='12' r='4' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/pages.js"></script>
+</head>
+<body data-page="home">
+  <header id="site-header"></header>
+
+  <main id="main">
+    <!-- Hero: the product's own subject — a repository's history drawn as a transit map -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div>
+          <h1>Read any repository like a map.</h1>
+          <p class="hero-lede">Paste a GitHub link. Gitwise draws every branch and merge, explains each change in plain English, maps how the code fits together, and answers your questions with the commits to prove it.</p>
+
+          <form class="repo-check" id="repo-form" novalidate>
+            <label class="sr-only" for="repo-url">GitHub repository link</label>
+            <div class="repo-check-row">
+              <input id="repo-url" name="repo" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://github.com/owner/repository" aria-describedby="repo-validity">
+              <button class="btn btn-primary" type="submit">Explore</button>
+            </div>
+            <div class="validity" id="repo-validity" aria-live="polite"><span class="dot"></span><span>We check the link as you type.</span></div>
+          </form>
+
+          <div class="samples" id="samples">
+            <span>Try the hackathon repos:</span>
+          </div>
+        </div>
+
+        <figure class="transit" aria-labelledby="transit-cap">
+          <div class="transit-head">
+            <strong>JosephDoUrden/Book-Store-Project</strong>
+            <span class="small muted">33 commits, 6 branches, 5 merges</span>
+          </div>
+          <div id="transit-map"></div>
+          <figcaption class="sr-only" id="transit-cap">The history of a real repository drawn as a transit map: the main line runs left to right, and each feature branch leaves the main line and joins it again at a merge.</figcaption>
+          <div class="transit-legend" id="transit-legend"></div>
+        </figure>
+      </div>
+    </section>
+
+    <!-- What you get: the four core tools in the order a newcomer uses them -->
+    <section class="section" id="features">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>From “where do I start?” to “I get it”</h2>
+          <p>Joining a project means reading code someone else wrote, in an order nobody explained. Gitwise follows the route a newcomer actually takes.</p>
+        </div>
+        <ol class="route">
+          <li class="stop" style="--c: var(--line-1)">
+            <div class="stop-marker"><span>1</span></div>
+            <div>
+              <h3>See how the project grew</h3>
+              <p>The real Git history as a graph: every branch, every merge with both of its parents, filters by branch, author, date and file. Built from Git data, never guessed by AI.</p>
+            </div>
+            <div class="stop-demo">
+              <div class="q">Merge pull request #5 from card</div>
+              <div class="a">2 parents. Brought in 2 commits from the <code>card</code> branch: 3 new components, Home page rewritten.</div>
+            </div>
+          </li>
+          <li class="stop" style="--c: var(--line-2)">
+            <div class="stop-marker"><span>2</span></div>
+            <div>
+              <h3>Understand every change</h3>
+              <p>Click a commit and read what it did in plain English, grounded in its actual diff. Select two commits to summarise everything between them. Reasons are only given when the author wrote one.</p>
+            </div>
+            <div class="stop-demo">
+              <div class="q">Add Book Modal</div>
+              <div class="a">Adds 1 new file (<code>BookModal.jsx</code>) and edits <code>BookSingleCard.jsx</code>. Introduces <code>BookModal</code>. The message doesn’t say why.</div>
+            </div>
+          </li>
+          <li class="stop" style="--c: var(--line-3)">
+            <div class="stop-marker"><span>3</span></div>
+            <div>
+              <h3>Know what depends on what</h3>
+              <p>A map of the project’s modules, drawn from real import statements — plus the front-end requests that call back-end routes. Pick a module to see its files, both directions of dependencies, and what it is for.</p>
+            </div>
+            <div class="stop-demo">
+              <div class="q">frontend/src/pages</div>
+              <div class="a">Depends on <code>components</code> (11 imports) and calls <code>backend/routes</code> over HTTP (<code>GET /books</code>, <code>DELETE /books/:id</code>).</div>
+            </div>
+          </li>
+          <li class="stop" style="--c: var(--line-4)">
+            <div class="stop-marker"><span>4</span></div>
+            <div>
+              <h3>Ask, and get proof</h3>
+              <p>“When was the delete feature added?” Gitwise finds the commits itself and links to them. If the repository doesn’t contain the answer, it says so instead of making one up.</p>
+            </div>
+            <div class="stop-demo">
+              <div class="q">Why was the CORS middleware added?</div>
+              <div class="a">None of the commit messages explain why, so the repository doesn’t answer this. The commit that added it is <code>8f7e3bc</code>.</div>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Audiences -->
+    <section class="section" id="who">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Made for the people Git confuses most</h2>
+          <p>Gitwise starts where you are: your role changes your dashboard, your suggestions and the questions we offer.</p>
+        </div>
+        <div class="audiences">
+          <article class="audience" style="--c: var(--line-2)">
+            <h3>Students</h3>
+            <p>Your first group project, your first pull request, your first merge conflict.</p>
+            <ul>
+              <li>Git Academy: nine short lessons with quizzes</li>
+              <li>“Undo a mistake” recipes for the scary moments</li>
+              <li>A coach that grades your commit messages</li>
+            </ul>
+            <a class="btn btn-quiet" href="learn.html">Start learning</a>
+          </article>
+          <article class="audience" style="--c: var(--line-1)">
+            <h3>New developers</h3>
+            <p>You joined a team and have a few days to become useful.</p>
+            <ul>
+              <li>A “start here” reading plan for any repo</li>
+              <li>Hotspots and files that always change together</li>
+              <li>Who knows each module best</li>
+            </ul>
+            <a class="btn btn-quiet" href="explore.html">Explore a repo</a>
+          </article>
+          <article class="audience" style="--c: var(--line-4)">
+            <h3>Teachers</h3>
+            <p>Thirty repositories to review and one evening to do it.</p>
+            <ul>
+              <li>Assignment checker with your own rubric</li>
+              <li>Fair-contribution report per team member</li>
+              <li>Spots last-minute commit dumps</li>
+            </ul>
+            <a class="btn btn-quiet" href="classroom.html">Open classroom tools</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Business model -->
+    <section class="section" id="pricing">
+      <div class="wrap">
+        <div class="section-head">
+          <h2>Free for learners. Fair for teams.</h2>
+          <p>Students never pay. Teams and schools fund the product.</p>
+        </div>
+        <div class="plans">
+          <article class="plan" style="--c: var(--line-2)">
+            <h3>Student</h3>
+            <p class="price">Free</p>
+            <p class="per">forever, with a student email</p>
+            <ul>
+              <li>Unlimited public repositories</li>
+              <li>Commit graph, explanations and dependency map</li>
+              <li>Built-in chatbot answers</li>
+              <li>Git Academy and progress tracking</li>
+            </ul>
+            <a class="btn btn-quiet" href="account.html?mode=signup">Create a free account</a>
+          </article>
+          <article class="plan featured" style="--c: var(--line-1)">
+            <h3>Pro</h3>
+            <p class="price">$4</p>
+            <p class="per">per month, for developers</p>
+            <ul>
+              <li>Everything in Student</li>
+              <li>AI-written explanations and answers</li>
+              <li>Private repositories (GitHub sign-in)</li>
+              <li>Saved workspaces and shareable reports</li>
+            </ul>
+            <a class="btn btn-primary" href="account.html?mode=signup">Start with Pro</a>
+          </article>
+          <article class="plan" style="--c: var(--line-4)">
+            <h3>Classroom</h3>
+            <p class="price">$29</p>
+            <p class="per">per class, per semester</p>
+            <ul>
+              <li>Pro for every student in the class</li>
+              <li>Assignment checker and rubric grading</li>
+              <li>Contribution reports and CSV export</li>
+              <li>Ready-made lessons to teach Git</li>
+            </ul>
+            <a class="btn btn-quiet" href="classroom.html">See classroom tools</a>
+          </article>
+        </div>
+        <p class="plan-note">Gitwise is a hackathon prototype: every feature is free while we build it. These are the plans we intend to launch with, priced for students and schools in South Asia first.</p>
+      </div>
+    </section>
+
+    <!-- Personal story. TEAM: replace this text with your own story in your own words. -->
+    <section class="section" id="story">
+      <div class="wrap story">
+        <blockquote>We learned Git the hard way. You shouldn’t have to.</blockquote>
+        <div class="body">
+          <p>We are a student team who build robots and websites, and we pay our own way to every competition. In each project, the hardest part was not the code — it was opening someone else’s repository and having no idea where to begin, or losing an evening to a merge conflict.</p>
+          <p>Gitwise is the guide we wanted: it reads the history for you, shows its evidence, and never pretends to know something the repository doesn’t say. We built it for the next student who opens GitHub and feels lost.</p>
+          <p class="muted small">Built by Team Scubatronics for RASathon 1.0.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Honest AI disclosure -->
+    <section class="section" id="ai">
+      <div class="wrap">
+        <div class="ai-box">
+          <div>
+            <h2 style="font-size: var(--step-3)">How Gitwise uses AI</h2>
+            <p>The graph, the dependency map and every reference come from Git data and the code itself. An AI model is optional and only rewrites what those facts already say.</p>
+          </div>
+          <ul>
+            <li>No AI is used to build the commit graph or the dependency map.</li>
+            <li>AI answers are checked: any commit ID that doesn’t exist in the repository is flagged.</li>
+            <li>Without an AI key, the built-in engine still answers with evidence.</li>
+            <li>We used AI assistants to help write this app; the full prompt log is in our repository.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="site-footer"></footer>
+</body>
+</html>

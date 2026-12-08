@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Git Academy — Gitwise</title>
+  <meta name="description" content="Short Git lessons with quizzes, a command explainer, a commit message coach, undo recipes, a cheat sheet and a glossary.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314213d'/%3E%3Cpath d='M9 5v22' stroke='%23e4572e' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M9 20c0-6 4-8 10-8h5' stroke='%232e86ab' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='20' r='4' fill='%23fff'/%3E%3Ccircle cx='23' cy='12' r='4' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/pages.js"></script>
+</head>
+<body data-page="learn">
+  <header id="site-header"></header>
+  <main id="main" class="wrap">
+    <div class="page-head">
+      <h1>Git Academy</h1>
+      <p>Git explained in plain words, a few minutes at a time. Log in to keep track of the lessons you finish.</p>
+      <p class="small" id="progress-line"></p>
+    </div>
+    <div class="two-col">
+      <nav class="side-nav" aria-label="Academy sections">
+        <a href="#lessons">Lessons</a>
+        <a href="#explainer">Explain a command</a>
+        <a href="#coach">Commit message coach</a>
+        <a href="#fixes">Undo a mistake</a>
+        <a href="#cheatsheet">Cheat sheet</a>
+        <a href="#glossary">Glossary</a>
+      </nav>
+      <div>
+        <section id="lessons" class="section" style="padding-top:0">
+          <h2>Lessons</h2>
+          <div class="lesson-list" id="lesson-list"></div>
+        </section>
+
+        <section id="explainer" class="section">
+          <h2>Explain a command</h2>
+          <p class="muted">Paste any git command to see what each part does, with a warning if it can lose work.</p>
+          <div class="tool">
+            <form class="tool-row" id="cmd-form">
+              <label class="sr-only" for="cmd-input">Git command</label>
+              <input id="cmd-input" class="mono" placeholder='git commit -m "Add login form"' value="git reset --hard HEAD~1">
+              <button class="btn btn-primary" type="submit">Explain</button>
+            </form>
+            <div class="tool-out" id="cmd-out"></div>
+          </div>
+        </section>
+
+        <section id="coach" class="section">
+          <h2>Commit message coach</h2>
+          <p class="muted">Type a commit message and get a score with specific tips. Teachers use the same rules to grade repositories.</p>
+          <div class="tool">
+            <label for="msg-input">Commit message</label>
+            <textarea id="msg-input" placeholder="fix: show an error when login fails">update stuff</textarea>
+            <div class="tool-out" id="msg-out"></div>
+          </div>
+        </section>
+
+        <section id="fixes" class="section">
+          <h2>Undo a mistake</h2>
+          <p class="muted">The most common “oh no” moments and exactly what to type.</p>
+          <div class="fixes" id="fix-list"></div>
+        </section>
+
+        <section id="cheatsheet" class="section">
+          <h2>Cheat sheet</h2>
+          <p class="muted">Click a command to copy it.</p>
+          <div class="cheats" id="cheat-list"></div>
+        </section>
+
+        <section id="glossary" class="section">
+          <h2>Glossary</h2>
+          <dl class="glossary" id="glossary-list"></dl>
+        </section>
+      </div>
+    </div>
+  </main>
+  <footer id="site-footer"></footer>
+</body>
+</html>
