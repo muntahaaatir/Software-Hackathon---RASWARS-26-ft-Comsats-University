@@ -18,6 +18,18 @@ const ORDER = ['ur', 'hi', 'zh', 'ja', 'de'];
 // English text → [Urdu, Hindi, Chinese, Japanese, German]
 const T = {
   // header
+  'What it does': ['یہ کیا کرتا ہے', 'यह क्या करता है', '功能介绍', 'できること', 'Was es kann'],
+  'Every repository': ['ہر ریپوزٹری', 'हर रिपॉज़िटरी', '每个仓库', 'どのリポジトリにも', 'Jedes Repository'],
+  'has a story.': ['کی ایک کہانی ہے۔', 'की एक कहानी है।', '都有一个故事。', '物語がある。', 'hat eine Geschichte.'],
+  'We help you read it.': ['ہم اسے پڑھنے میں آپ کی مدد کرتے ہیں۔', 'हम उसे पढ़ने में आपकी मदद करते हैं।', '我们帮你读懂它。', '私たちが読み解きます。', 'Wir helfen dir, sie zu lesen.'],
+  'Log in · Sign up': ['لاگ اِن · سائن اَپ', 'लॉग इन · साइन अप', '登录 · 注册', 'ログイン · 登録', 'Anmelden · Registrieren'],
+  'What RepoLens is': ['ریپولینز کیا ہے', 'RepoLens क्या है', 'RepoLens 是什么', 'RepoLens とは', 'Was RepoLens ist'],
+  'Our mission': ['ہمارا مقصد', 'हमारा मिशन', '我们的使命', '私たちの使命', 'Unsere Mission'],
+  'What you can do here': ['یہاں آپ کیا کر سکتے ہیں', 'यहाँ आप क्या कर सकते हैं', '你可以在这里做什么', 'ここでできること', 'Was du hier tun kannst'],
+  'Four questions, one link.': ['چار سوال، ایک لنک۔', 'चार सवाल, एक लिंक।', '四个问题，一个链接。', '4 つの質問、1 つのリンク。', 'Vier Fragen, ein Link.'],
+  'For everyone': ['سب کے لیے', 'सबके लिए', '面向所有人', 'すべての人へ', 'Für alle'],
+  'How this was decided': ['یہ کیسے طے ہوا', 'यह कैसे तय हुआ', '我们如何做决定', 'こうして決めました', 'Wie das entschieden wurde'],
+  'Close': ['بند کریں', 'बंद करें', '关闭', '閉じる', 'Schließen'],
   'Explore a repo': ['ریپو دیکھیں', 'रिपो देखें', '浏览仓库', 'リポジトリを見る', 'Repo erkunden'],
   'Features': ['خصوصیات', 'सुविधाएँ', '功能', '機能', 'Funktionen'],
   'Git Academy': ['گِٹ اکیڈمی', 'गिट अकादमी', 'Git 学院', 'Git アカデミー', 'Git-Akademie'],

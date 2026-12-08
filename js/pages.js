@@ -1,5 +1,5 @@
 /** RepoLens — page scripts. Each HTML page sets <body data-page="…"> and the matching function below runs. */
-import { esc, raw, html, $, $$, mount, shortSha, plural, fmtNum, fmtDate, relTime, debounce, store, toast, copyText, renderRich, download, APP_NAME, SAMPLE_REPOS, LINE_COLORS, ROLES, passwordStrength, signUp, logIn, logOut, currentUser, updateProfile, userData, saveUserData, deleteAccount, parseRepoUrl, RepoLoadError, getUserToken, setUserToken, serverHealth, GitClient, GitHubApiClient, createClient, checkRepoExists, initLayout, FEATURES, featureHref, normCode, getClass, teacherClasses, createClass, updateClass, deleteClass, classRoster, removeStudent, joinClass, saveQuiz, deleteQuiz, recordAttempt, quizAttempts } from './core.js';
+import { esc, raw, html, $, $$, mount, shortSha, plural, fmtNum, fmtDate, relTime, debounce, store, toast, copyText, renderRich, download, APP_NAME, SAMPLE_REPOS, LINE_COLORS, ROLES, passwordStrength, signUp, logIn, logOut, currentUser, updateProfile, userData, saveUserData, deleteAccount, parseRepoUrl, RepoLoadError, getUserToken, setUserToken, serverHealth, GitClient, GitHubApiClient, createClient, checkRepoExists, initLayout, FEATURES, featureHref, authCard, wireAuth, openAuth, normCode, getClass, teacherClasses, createClass, updateClass, deleteClass, classRoster, removeStudent, joinClass, saveQuiz, deleteQuiz, recordAttempt, quizAttempts } from './core.js';
 import { indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, buildKnowledge } from './analysis.js';
 
 const PAGES = {};
@@ -12,7 +12,7 @@ const out = $('#repo-validity');
 
 function show(state, text) {
   out.className = `validity ${state}`;
-  mount(out, html`<span class="dot"></span><span>${text}</span>`);
+  mount(out, html`<span>${text}</span>`);
 }
 
 let lastChecked = '';
@@ -23,7 +23,7 @@ const checkExists = debounce(async (parsed) => {
   if (lastChecked !== parsed.fullName) return; // user kept typing
   if (res.exists === true) {
     const i = res.info;
-    show(i.empty ? 'bad' : 'ok', i.empty ? `${i.fullName} exists but is empty — there is no history to explore.` : `Valid: ${i.fullName} is a public repository${i.description ? ` — ${i.description}` : ''}.`);
+    show(i.empty ? 'bad' : 'ok', i.empty ? `${i.fullName} exists but is empty, so there is no history to explore.` : `Valid: ${i.fullName} is a public repository.`);
   } else if (res.exists === false) show('bad', `Invalid: ${res.reason}`);
   else show('ok', res.reason);
 }, 500);
@@ -45,97 +45,44 @@ $('#repo-form').addEventListener('submit', (e) => {
 });
 
 // ---------- sample repos ----------
-const samples = $('#samples');
 for (const s of SAMPLE_REPOS) {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'sample';
-  b.innerHTML = `${esc(s.label)} <span class="tag">${esc(s.tag)}</span>`;
+  b.textContent = s.label;
   b.addEventListener('click', () => { input.value = s.url; validate(); input.focus(); });
-  samples.append(b);
+  $('#samples').append(b);
 }
 
-// ---------- transit map (illustration of the Book-Store history) ----------
-// Stations are real commits from JosephDoUrden/Book-Store-Project, simplified.
-const MAIN_Y = 150;
-const MAIN = [
-  { x: 30, label: 'first commit', sha: '89edd4a' },
-  { x: 110, label: 'db connection', sha: 'f8ad16f' },
-  { x: 220, label: 'PR #1', sha: '1d04191', merge: true },
-  { x: 300, label: 'PR #2', sha: 'ef4501d', merge: true },
-  { x: 360, label: 'PR #3', sha: 'eafbe2d', merge: true },
-  { x: 470, label: 'PR #4', sha: 'bcb06fd', merge: true },
-  { x: 560, label: 'PR #5', sha: 'e94f680', merge: true },
-  { x: 625, label: 'book modal', sha: '3ca2f5b' },
-];
-const BRANCHES = [
-  { name: 'models', color: 'var(--line-4)', from: 110, to: 220, y: 70, stops: [{ x: 142, label: 'schema' }, { x: 192, label: 'CRUD' }] },
-  { name: 'router', color: 'var(--line-3)', from: 220, to: 300, y: 235, stops: [{ x: 260, label: 'router' }] },
-  { name: 'CORS', color: 'var(--line-5)', from: 260, to: 360, y: 275, stops: [{ x: 318, label: 'CORS' }] },
-  { name: 'frontend', color: 'var(--line-2)', from: 360, to: 470, y: 70, stops: [{ x: 392, label: 'React' }, { x: 440, label: 'create' }] },
-  { name: 'card', color: 'var(--line-6)', from: 470, to: 560, y: 235, stops: [{ x: 505, label: 'cards' }, { x: 530, label: '' }] },
-];
-
-function branchPath(b) {
-  const r = 26;
-  const startY = b.from === 260 ? 235 : MAIN_Y; // CORS branches off the router line
-  return `M${b.from} ${startY} C${b.from + r} ${startY} ${b.from + 4} ${b.y} ${b.from + r + 8} ${b.y} L${b.to - r - 8} ${b.y} C${b.to - 4} ${b.y} ${b.to - r} ${MAIN_Y} ${b.to} ${MAIN_Y}`;
-}
-
-function drawTransit() {
-  const host = $('#transit-map');
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const svg = `
-  <svg viewBox="0 0 660 310" role="img" aria-label="Commit history as a transit map" class="${reduce ? '' : 'draw-in'}">
-    ${BRANCHES.map((b) => `<path class="track" d="${branchPath(b)}" fill="none" stroke="${b.color}" stroke-width="7" stroke-linecap="round" style="--len:420"/>`).join('')}
-    <path class="track" d="M${MAIN[0].x} ${MAIN_Y} L${MAIN.at(-1).x} ${MAIN_Y}" stroke="var(--line-1)" stroke-width="9" stroke-linecap="round" style="--len:620"/>
-    <g class="stations">
-      ${BRANCHES.map((b) => b.stops.map((s) => `<circle cx="${s.x}" cy="${b.y}" r="6" fill="var(--surface)" stroke="var(--ink)" stroke-width="3"/>${s.label ? `<text class="station-label" x="${s.x}" y="${b.y < MAIN_Y ? b.y - 13 : b.y + 22}" text-anchor="middle">${esc(s.label)}</text>` : ''}`).join('')).join('')}
-      ${MAIN.map((s) => s.merge
-        ? `<rect x="${s.x - 9}" y="${MAIN_Y - 9}" width="18" height="18" rx="9" fill="var(--surface)" stroke="var(--ink)" stroke-width="3.5"/>`
-        : `<circle cx="${s.x}" cy="${MAIN_Y}" r="7" fill="var(--surface)" stroke="var(--ink)" stroke-width="3.5"/>`).join('')}
-      ${MAIN.map((s, i) => `<text class="station-label" x="${s.x}" y="${MAIN_Y + (i % 2 ? -18 : 28)}" text-anchor="${i === 0 ? 'start' : i === MAIN.length - 1 ? 'end' : 'middle'}">${esc(s.label)}</text>`).join('')}
-    </g>
-  </svg>`;
-  host.innerHTML = svg;
-  const legend = $('#transit-legend');
-  legend.innerHTML = [`<span><i style="background:var(--line-1)"></i>main</span>`, ...BRANCHES.map((b) => `<span><i style="background:${b.color}"></i>${esc(b.name)}</span>`), '<span>Rounded stations are merges: two lines joining</span>'].join('');
-}
-drawTransit();
-
-// ---------- opening signal panel: the big word scrambles into the next Git verb ----------
-const word = $('#signal-word');
-const WORDS = ['COMMIT', 'TRACE', 'BRANCH', 'MERGE', 'COMPARE', 'LEARN', 'TEACH'];
-const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789#/<>';
+// ---------- the word panel: one big word, changing style as it changes ----------
+const word = $('#big-word');
+const WORDS = ['READ', 'TRACE', 'BRANCH', 'MERGE', 'COMPARE', 'LEARN', 'TEACH'];
+const STYLES = ['fill-pink', 'outline', 'fill-cream'];
 if (word && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   let i = 0;
-  const scrambleTo = (target) => {
-    const start = performance.now();
-    const settle = (k) => 120 + k * 70; // letters lock in from left to right
-    const frame = (now) => {
-      const t = now - start;
-      let out = '';
-      for (let k = 0; k < target.length; k++) out += t >= settle(k) ? target[k] : GLYPHS[(Math.random() * GLYPHS.length) | 0];
-      word.textContent = out;
-      if (t < settle(target.length - 1)) requestAnimationFrame(frame);
-    };
-    requestAnimationFrame(frame);
-  };
-  setTimeout(function next() {
-    if (!document.hidden) scrambleTo(WORDS[(i = (i + 1) % WORDS.length)]);
-    setTimeout(next, 2200);
-  }, 1400);
-}
+  word.classList.add(STYLES[0]);
+  setInterval(() => {
+    if (document.hidden) return;
+    i = (i + 1) % WORDS.length;
+    word.classList.remove('swap', ...STYLES);
+    void word.offsetWidth; // restart the entrance animation
+    word.textContent = WORDS[i];
+    word.classList.add('swap', STYLES[i % STYLES.length]);
+  }, 1800);
+} else word?.classList.add('fill-pink');
 
-// ---------- feature catalogue ----------
-mount($('#catalogue'), html`${FEATURES.map((g) => html`<div class="cat-group"><h3>${g.group}</h3><ul>${g.items.map(([name, tab, text]) => html`<li><a href="${featureHref(tab)}"><strong translate="no">${name}</strong><span>${text}</span></a></li>`)}</ul></div>`)}`);
+// ---------- sections rise into view once, as you scroll ----------
+const rows = $$('.reveal');
+if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  const io = new IntersectionObserver((entries) => entries.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.18 });
+  rows.forEach((r) => io.observe(r));
+} else rows.forEach((r) => r.classList.add('in'));
 
-// ---------- sign-up (logged out) or a welcome back (logged in) ----------
-const me = currentUser();
-if (me) {
-  mount($('#home-auth'), html`<div class="auth-card"><h3>Welcome back, ${me.name.split(' ')[0]}.</h3><p class="muted">You’re signed in as ${ROLES[me.role].label}.</p>
-    <p><a class="btn btn-primary" href="account.html">Go to your dashboard</a></p>${me.role === 'teacher' ? html`<p><a href="classroom.html">Open Teacher Studio</a></p>` : ''}</div>`);
-} else wireAuth($('#home-auth'), { next: 'account.html', mode: 'signup' });
+// ---------- role buttons open the side sign-up panel with that role picked ----------
+$$('[data-open-auth]').forEach((b) => b.addEventListener('click', () => {
+  if (currentUser()) { location.href = b.dataset.openAuth === 'teacher' ? 'classroom.html' : 'account.html'; return; }
+  openAuth({ mode: 'signup', role: b.dataset.openAuth });
+}));
 };
 
 PAGES.info = () => {
@@ -425,103 +372,6 @@ function quizRunner(el, quiz, onDone) {
     e.target.querySelector('button[type=submit]').disabled = true;
     onDone(score, quiz.questions.length, answers);
   });
-}
-
-// ===== auth card (landing page and account page) =====
-const ROLE_FEATURES = {
-  student: ['Join your class with a code', 'Your teacher’s weekly roadmap and quizzes', 'Git Academy progress and the commit message coach'],
-  maker: ['A workspace of your repositories', 'Snapshot, Story, Compare and Time Machine for each', 'GitHub profile checklist'],
-  teacher: ['Classes with join codes and a student roster', 'Six-week roadmap, quiz maker and quiz tracker', 'Assignment checker for student repositories'],
-};
-
-function authCard() {
-  return html`
-    <div class="auth-card">
-      <div class="auth-tabs seg" role="group" aria-label="Log in or create an account">
-        <button type="button" id="tab-signup" data-mode="signup" aria-pressed="true">Create account</button>
-        <button type="button" id="tab-login" data-mode="login" aria-pressed="false">Log in</button>
-      </div>
-      <form id="signup-form" novalidate>
-        <div class="field"><label for="su-name">Name</label><input id="su-name" autocomplete="name" required><p class="field-error" data-for="name"></p></div>
-        <div class="field"><label for="su-email">Email</label><input id="su-email" type="email" autocomplete="email" required><p class="field-error" data-for="email"></p></div>
-        <div class="field">
-          <label for="su-pass">Password</label>
-          <input id="su-pass" type="password" autocomplete="new-password" required aria-describedby="su-strength">
-          <div class="strength" aria-hidden="true"><span id="su-bar" style="width:0"></span></div>
-          <p class="hint" id="su-strength">At least 8 characters, with a number, capital or symbol.</p>
-          <p class="field-error" data-for="password"></p>
-        </div>
-        <fieldset class="role-field">
-          <legend>Choose your role</legend>
-          <div class="roles" id="roles">${Object.entries(ROLES).map(([key, r], i) => html`
-            <label class="role-opt"><input type="radio" name="role" value="${key}" ${i === 0 ? raw('checked') : ''}><span><strong>${key === 'student' ? 'Student with class code' : r.label}</strong><span class="small muted">${r.blurb}</span></span></label>`)}</div>
-          <p class="field-error" data-for="role"></p>
-        </fieldset>
-        <div class="field" id="code-field">
-          <label for="su-code">Class code <span class="muted">(optional)</span></label>
-          <input id="su-code" autocomplete="off" spellcheck="false" maxlength="8" placeholder="e.g. K7M2QX" class="mono">
-          <p class="hint">Your teacher gives you this. You can also join later from your dashboard.</p>
-          <p class="field-error" data-for="classCode"></p>
-        </div>
-        <button class="btn btn-primary btn-block" type="submit">Create account</button>
-      </form>
-      <form id="login-form" novalidate hidden>
-        <div class="field"><label for="li-email">Email</label><input id="li-email" type="email" autocomplete="email" required></div>
-        <div class="field"><label for="li-pass">Password</label><input id="li-pass" type="password" autocomplete="current-password" required></div>
-        <label class="check-line"><input type="checkbox" id="li-remember" checked> Keep me logged in for 30 days</label>
-        <p class="field-error" id="li-error" role="alert"></p>
-        <button class="btn btn-primary btn-block" type="submit">Log in</button>
-      </form>
-      <p class="small muted auth-note">Accounts are stored in this browser. Passwords are saved only as salted PBKDF2 hashes. <a href="info.html#privacy">Privacy</a></p>
-    </div>`;
-}
-
-function wireAuth(host, { next = 'account.html', mode = 'signup', role = '' } = {}) {
-  mount(host, authCard());
-  const setMode = (m, focus = true) => {
-    const signup = m === 'signup';
-    $('#login-form').hidden = signup;
-    $('#signup-form').hidden = !signup;
-    $('#tab-login').setAttribute('aria-pressed', String(!signup));
-    $('#tab-signup').setAttribute('aria-pressed', String(signup));
-    if (focus) (signup ? $('#su-name') : $('#li-email')).focus();
-  };
-  $$('[data-mode]', host).forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
-  const syncRole = () => { $('#code-field').hidden = new FormData($('#signup-form')).get('role') !== 'student'; };
-  if (ROLES[role]) $(`#roles input[value="${role}"]`).checked = true;
-  $('#roles').addEventListener('change', syncRole);
-  syncRole();
-  $('#su-code').addEventListener('input', (e) => { e.target.value = normCode(e.target.value); });
-  $('#su-pass').addEventListener('input', (e) => {
-    const s = passwordStrength(e.target.value);
-    const bar = $('#su-bar');
-    bar.style.width = `${(s.score / 5) * 100}%`;
-    bar.style.background = s.score >= 4 ? 'var(--add)' : s.score >= 2 ? 'var(--line-3)' : 'var(--del)';
-    $('#su-strength').textContent = e.target.value ? `Strength: ${s.label}` : 'At least 8 characters, with a number, capital or symbol.';
-  });
-  $('#login-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const btn = e.submitter || e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
-    const res = await logIn({ email: $('#li-email').value, password: $('#li-pass').value, remember: $('#li-remember').checked });
-    btn.disabled = false;
-    if (res.ok) location.href = next;
-    else { $('#li-error').textContent = res.error; $('#li-pass').select(); }
-  });
-  $('#signup-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    $$('#signup-form [data-for]').forEach((p) => { p.textContent = ''; });
-    const btn = e.submitter || e.target.querySelector('button[type=submit]');
-    btn.disabled = true;
-    const r = new FormData(e.target).get('role');
-    const res = await signUp({ name: $('#su-name').value, email: $('#su-email').value, password: $('#su-pass').value, role: r, classCode: r === 'student' ? $('#su-code').value : '' });
-    btn.disabled = false;
-    if (res.ok) { location.href = next === 'account.html' ? 'account.html?welcome=1' : next; return; }
-    const slot = $(`#signup-form [data-for="${res.field}"]`);
-    if (slot) slot.textContent = res.error;
-    ({ name: $('#su-name'), email: $('#su-email'), password: $('#su-pass'), classCode: $('#su-code') })[res.field]?.focus();
-  });
-  setMode(mode, false);
 }
 
 PAGES.login = () => {

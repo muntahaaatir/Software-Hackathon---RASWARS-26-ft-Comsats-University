@@ -151,8 +151,8 @@ export const APP_NAME = 'RepoLens';
 
 /** Repositories provided by the RASathon organisers (shown as one-click examples). */
 export const SAMPLE_REPOS = [
-  { url: 'https://github.com/JosephDoUrden/Book-Store-Project', label: 'Book Store Project', tag: 'mandatory' },
-  { url: 'https://github.com/upstash/jstack', label: 'jstack', tag: 'optional' },
+  { url: 'https://github.com/JosephDoUrden/Book-Store-Project', label: 'Book Store Project' },
+  { url: 'https://github.com/upstash/jstack', label: 'jstack' },
 ];
 
 /** Colours used for branch lanes and modules (CSS variables from styles.css). */
@@ -797,11 +797,9 @@ export const featureHref = (tab) => `${SAMPLE}#${tab}`;
 
 const NAV = [
   { href: 'explore.html', label: 'Explore a repo' },
-  { href: 'index.html#features', label: 'Features' },
+  { href: 'index.html#features', label: 'What it does' },
   { href: 'learn.html', label: 'Git Academy' },
   { href: 'classroom.html', label: 'Teacher Studio' },
-  { href: 'index.html#why', label: 'Why GitHub' },
-  { href: 'index.html#pricing', label: 'Pricing' },
   { href: 'info.html#about', label: 'About us' },
 ];
 
@@ -823,22 +821,16 @@ const FOOTER = [
     ['classroom.html#tracker', 'Quiz tracker'], ['classroom.html#checker', 'Assignment checker'], ['classroom.html#kit', 'Lab activities'] ] },
   { title: 'Account', links: [
     ['account.html?mode=signup', 'Create account'], ['account.html?mode=login', 'Log in'], ['account.html', 'Your dashboard'],
-    ['index.html#join', 'Roles'], ['index.html#pricing', 'Pricing'] ] },
+    ['index.html#join', 'Roles'] ] },
   { title: 'RepoLens', links: [
     ['info.html#about', 'About Team Scubatronics'], ['info.html#privacy', 'Privacy policy'], ['info.html#cookies', 'Cookies and data storage'],
     ['info.html#terms', 'Terms of use'], ['index.html#ai', 'How we use AI'] ] },
 ];
 
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme;
-  store.set('repolens_theme', theme);
-}
 
 const langSelect = (id) => html`<label class="sr-only" for="${id}">Language</label><select class="lang-select" id="${id}" translate="no">${LANGUAGES.map((l) => html`<option value="${l.code}" ${l.code === currentLang() ? raw('selected') : ''}>${l.name}</option>`)}</select>`;
 
 export function initLayout() {
-  const saved = store.get('repolens_theme');
-  applyTheme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 
   const page = location.pathname.split('/').pop().replace('.html', '') || 'index';
   const current = (href) => {
@@ -850,35 +842,28 @@ export function initLayout() {
   mount($('#site-header'), html`
     <a class="skip-link" href="#main">Skip to content</a>
     <nav class="site-nav" aria-label="Main">
-      <a class="brand" href="index.html" translate="no">RepoLens</a>
+      <a class="brand" href="index.html" translate="no"><span class="brand-name">RepoLens</span><span class="brand-team">Team Scubatronics</span></a>
       <button class="nav-toggle btn btn-small btn-quiet" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
       <div class="nav-links" id="nav-links">
         <div class="nav-tabs">
           ${NAV.map((n) => html`<a href="${n.href}" ${current(n.href) ? raw('aria-current="page"') : ''}>${n.label}</a>`)}
         </div>
         <span class="nav-spacer"></span>
+        <a class="btn btn-outline btn-small" href="${featureHref('ask')}">Ask Iris</a>
         ${langSelect('lang-top')}
-        <button class="icon-btn theme-btn" type="button" aria-label="Switch light/dark theme" title="Switch theme">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>
-        </button>
-        ${user
-          ? html`<a class="nav-user" href="account.html" title="Your dashboard"><span class="avatar" translate="no">${user.name.slice(0, 1).toUpperCase()}</span><span translate="no">${user.name.split(' ')[0]}</span></a>
-                 <button class="btn btn-quiet btn-small" type="button" data-logout>Log out</button>`
-          : html`<a class="btn btn-quiet btn-small" href="account.html?mode=login">Log in</a><a class="btn btn-primary btn-small" href="account.html?mode=signup">Sign up</a>`}
       </div>
     </nav>`);
 
   mount($('#site-footer'), html`
+    <div class="footer-stripes" aria-hidden="true"></div>
     <div class="footer-band">
-      <div class="footer-band-inner">
-        <span class="band-title">Popular tools</span>
-        <nav aria-label="Popular tools">${FOOTER_BAND.map(([label, href]) => html`<a href="${href}">${label}</a>`)}</nav>
-      </div>
+      <span class="band-title">Popular tools</span>
+      <nav aria-label="Popular tools">${FOOTER_BAND.map(([label, href]) => html`<a href="${href}">${label}</a>`)}</nav>
     </div>
     <div class="footer-inner">
       <div class="footer-brand">
-        <a class="brand" href="index.html" translate="no">RepoLens</a>
-        <p>Bring any GitHub repository into focus: what it does, how it was built, how it connects and how it changed. For students, teachers, hobbyists and professionals.</p>
+        <a class="brand" href="index.html" translate="no"><span class="brand-name">RepoLens</span><span class="brand-team">Team Scubatronics</span></a>
+        <p>Every repository has a story. RepoLens helps students, teachers, hobbyists and professionals read it, with the evidence for every answer.</p>
         ${langSelect('lang-foot')}
       </div>
       <div class="footer-cols">
@@ -886,12 +871,22 @@ export function initLayout() {
       </div>
     </div>
     <div class="footer-base">
-      <p>© ${new Date().getFullYear()} RepoLens, by Team Scubatronics, Lahore. Built for RASathon 1.0 at Raswars ’26, COMSATS University.</p>
-      <p>Repository data comes from GitHub. RepoLens is not affiliated with GitHub.</p>
+      <p>© ${new Date().getFullYear()} Team Scubatronics, Lahore</p>
+      <p>Built for RASathon 1.0, Raswars ’26, COMSATS University</p>
+      <p>No cookies · No ad trackers</p>
+      <p>Repository data from GitHub. Not affiliated with GitHub.</p>
     </div>`);
 
-  $('.theme-btn')?.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
-  $('[data-logout]')?.addEventListener('click', () => { logOut(); location.href = 'index.html'; });
+  // Account: a tab on the side of every page. Logged out it opens the sign-up / log-in panel.
+  const side = document.createElement('div');
+  side.className = 'side-account';
+  side.innerHTML = user
+    ? `<a class="side-tab" href="account.html"><span class="avatar" translate="no">${esc(user.name.slice(0, 1).toUpperCase())}</span><span>${esc(user.name.split(' ')[0])}</span></a><button class="side-out" type="button" data-logout>Log out</button>`
+    : '<button class="side-tab" type="button" data-side-open>Log in · Sign up</button>';
+  document.body.append(side);
+  side.querySelector('[data-side-open]')?.addEventListener('click', () => openAuth());
+
+  $$('[data-logout]').forEach((b) => b.addEventListener('click', () => { logOut(); location.href = 'index.html'; }));
   $$('.lang-select').forEach((sel) => sel.addEventListener('change', (e) => { setLang(e.target.value); $$('.lang-select').forEach((x) => { x.value = e.target.value; }); }));
   const toggle = $('.nav-toggle');
   toggle?.addEventListener('click', () => {
@@ -901,6 +896,131 @@ export function initLayout() {
   });
   addEventListener('hashchange', () => $$('.nav-tabs a').forEach((a) => (current(a.getAttribute('href')) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))));
   startTranslation();
+}
+
+// ===== auth card (landing page and account page) =====
+const ROLE_FEATURES = {
+  student: ['Join your class with a code', 'Your teacher’s weekly roadmap and quizzes', 'Git Academy progress and the commit message coach'],
+  maker: ['A workspace of your repositories', 'Snapshot, Story, Compare and Time Machine for each', 'GitHub profile checklist'],
+  teacher: ['Classes with join codes and a student roster', 'Six-week roadmap, quiz maker and quiz tracker', 'Assignment checker for student repositories'],
+};
+
+export function authCard() {
+  return html`
+    <div class="auth-card">
+      <div class="auth-tabs seg" role="group" aria-label="Log in or create an account">
+        <button type="button" id="tab-login" data-mode="login" aria-pressed="false">Log in</button>
+        <button type="button" id="tab-signup" data-mode="signup" aria-pressed="true">Create account</button>
+      </div>
+      <form id="signup-form" novalidate>
+        <div class="field"><label for="su-name">Name</label><input id="su-name" autocomplete="name" required><p class="field-error" data-for="name"></p></div>
+        <div class="field"><label for="su-email">Email</label><input id="su-email" type="email" autocomplete="email" required><p class="field-error" data-for="email"></p></div>
+        <div class="field">
+          <label for="su-pass">Password</label>
+          <input id="su-pass" type="password" autocomplete="new-password" required aria-describedby="su-strength">
+          <div class="strength" aria-hidden="true"><span id="su-bar" style="width:0"></span></div>
+          <p class="hint" id="su-strength">At least 8 characters, with a number, capital or symbol.</p>
+          <p class="field-error" data-for="password"></p>
+        </div>
+        <fieldset class="role-field">
+          <legend>Choose your role</legend>
+          <div class="roles" id="roles">${Object.entries(ROLES).map(([key, r], i) => html`
+            <label class="role-opt"><input type="radio" name="role" value="${key}" ${i === 0 ? raw('checked') : ''}><span><strong>${key === 'student' ? 'Student with class code' : r.label}</strong><span class="small muted">${r.blurb}</span></span></label>`)}</div>
+          <p class="field-error" data-for="role"></p>
+        </fieldset>
+        <div class="field" id="code-field">
+          <label for="su-code">Class code <span class="muted">(optional)</span></label>
+          <input id="su-code" autocomplete="off" spellcheck="false" maxlength="8" placeholder="e.g. K7M2QX" class="mono">
+          <p class="hint">Your teacher gives you this. You can also join later from your dashboard.</p>
+          <p class="field-error" data-for="classCode"></p>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit">Create account</button>
+      </form>
+      <form id="login-form" novalidate hidden>
+        <div class="field"><label for="li-email">Email</label><input id="li-email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="li-pass">Password</label><input id="li-pass" type="password" autocomplete="current-password" required></div>
+        <label class="check-line"><input type="checkbox" id="li-remember" checked> Keep me logged in for 30 days</label>
+        <p class="field-error" id="li-error" role="alert"></p>
+        <button class="btn btn-primary btn-block" type="submit">Log in</button>
+      </form>
+      <p class="small muted auth-note">Accounts are stored in this browser. Passwords are saved only as salted PBKDF2 hashes. <a href="info.html#privacy">Privacy</a></p>
+    </div>`;
+}
+
+/** Go to a page, or reload when it is the page we are on (a hash change alone would not reload). */
+const go = (url) => { const u = new URL(url, location.href); if (u.pathname === location.pathname && u.search === location.search) location.reload(); else location.href = u.href; };
+
+export function wireAuth(host, { next = 'account.html', mode = 'signup', role = '' } = {}) {
+  mount(host, authCard());
+  const setMode = (m, focus = true) => {
+    const signup = m === 'signup';
+    $('#login-form').hidden = signup;
+    $('#signup-form').hidden = !signup;
+    $('#tab-login').setAttribute('aria-pressed', String(!signup));
+    $('#tab-signup').setAttribute('aria-pressed', String(signup));
+    if (focus) (signup ? $('#su-name') : $('#li-email')).focus();
+  };
+  $$('[data-mode]', host).forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  const syncRole = () => { $('#code-field').hidden = new FormData($('#signup-form')).get('role') !== 'student'; };
+  if (ROLES[role]) $(`#roles input[value="${role}"]`).checked = true;
+  $('#roles').addEventListener('change', syncRole);
+  syncRole();
+  $('#su-code').addEventListener('input', (e) => { e.target.value = normCode(e.target.value); });
+  $('#su-pass').addEventListener('input', (e) => {
+    const s = passwordStrength(e.target.value);
+    const bar = $('#su-bar');
+    bar.style.width = `${(s.score / 5) * 100}%`;
+    bar.style.background = s.score >= 4 ? 'var(--add)' : s.score >= 2 ? 'var(--line-3)' : 'var(--del)';
+    $('#su-strength').textContent = e.target.value ? `Strength: ${s.label}` : 'At least 8 characters, with a number, capital or symbol.';
+  });
+  $('#login-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = e.submitter || e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const res = await logIn({ email: $('#li-email').value, password: $('#li-pass').value, remember: $('#li-remember').checked });
+    btn.disabled = false;
+    if (res.ok) go(next);
+    else { $('#li-error').textContent = res.error; $('#li-pass').select(); }
+  });
+  $('#signup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $$('#signup-form [data-for]').forEach((p) => { p.textContent = ''; });
+    const btn = e.submitter || e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const r = new FormData(e.target).get('role');
+    const res = await signUp({ name: $('#su-name').value, email: $('#su-email').value, password: $('#su-pass').value, role: r, classCode: r === 'student' ? $('#su-code').value : '' });
+    btn.disabled = false;
+    if (res.ok) { go(next === 'account.html' ? 'account.html?welcome=1' : next); return; }
+    const slot = $(`#signup-form [data-for="${res.field}"]`);
+    if (slot) slot.textContent = res.error;
+    ({ name: $('#su-name'), email: $('#su-email'), password: $('#su-pass'), classCode: $('#su-code') })[res.field]?.focus();
+  });
+  setMode(mode, false);
+}
+
+
+/** Slide-out panel with the sign-up / log-in card. The account page shows its own card instead. */
+export function openAuth({ mode = 'login', role = '' } = {}) {
+  if (document.body.dataset.page === 'account') { $('#su-name, #li-email')?.focus(); return; }
+  let drawer = $('#auth-drawer');
+  if (!drawer) {
+    drawer = document.createElement('div');
+    drawer.id = 'auth-drawer';
+    drawer.className = 'drawer';
+    drawer.innerHTML = '<div class="drawer-shade" data-close></div><aside class="drawer-panel" role="dialog" aria-modal="true" aria-label="Log in or create an account"><button class="drawer-close" type="button" data-close aria-label="Close">Close</button><div id="drawer-card"></div></aside>';
+    document.body.append(drawer);
+    drawer.addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeAuth(); });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') closeAuth(); });
+  }
+  const next = `${location.pathname.split('/').pop() || 'index.html'}${location.search}${location.hash}`;
+  wireAuth($('#drawer-card'), { next: /index\.html|^$/.test(next) ? 'account.html' : next, mode, role });
+  drawer.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => (mode === 'signup' ? $('#su-name') : $('#li-email'))?.focus(), 250);
+}
+function closeAuth() {
+  $('#auth-drawer')?.classList.remove('open');
+  document.body.style.overflow = '';
 }
 
 // Draw the header/footer on every page (skipped when tests run in Node).

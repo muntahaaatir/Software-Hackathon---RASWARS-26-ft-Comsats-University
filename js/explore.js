@@ -121,7 +121,7 @@ export function renderHistory(root, S, api) {
     const n = layout.nodes.get(c.sha);
     const classes = ['row', c.sha === S.selected ? 'selected' : '', rangeSet.has(c.sha) ? 'in-range' : '', match && !matchSet.has(c.sha) ? 'dim' : ''].join(' ');
     return html`<div class="${classes}" role="option" tabindex="-1" aria-selected="${c.sha === S.selected}" data-sha="${c.sha}" style="padding-left:${width}px">
-      ${labels.map((l) => html`<span class="ref-pill ${l.tag ? 'tag' : ''}" style="--c:${color(n.lane)}">${l.tag ? '🏷 ' : ''}${l.name}</span>`)}
+      ${labels.map((l) => html`<span class="ref-pill ${l.tag ? 'tag' : ''}" style="--c:${color(n.lane)}">${l.tag ? 'tag ' : ''}${l.name}</span>`)}
       <span class="type-pill ${cls.type === 'merge' ? 'merge' : ''}">${TYPE_INFO[cls.type].label}</span>
       <span class="msg" title="${c.message}">${cleanSubject(c.message, c.parents.length)}</span>
       ${kb.commitFiles[c.sha] && changeSize(kb.commitFiles[c.sha]).lines > 300 && c.parents.length < 2 ? html`<span class="size-pill">large</span>` : ''}
@@ -1329,7 +1329,7 @@ function renderEmpty() {
       <div>
         <h1>Which repository are you trying to understand?</h1>
         <p class="muted">Paste a public GitHub link above. RepoLens reads its full history on every branch and its files, then shows what the project does, how it was built, how its parts connect and how it changed over time.</p>
-        <p>${SAMPLE_REPOS.map((s) => html`<button class="sample" type="button" data-sample="${s.url}">${s.label} <span class="tag">${s.tag}</span></button> `)}</p>
+        <p>${SAMPLE_REPOS.map((s) => html`<button class="sample" type="button" data-sample="${s.url}">${s.label}</button> `)}</p>
       </div>
       <div class="panel panel-pad">
         <h3>What you get</h3>
@@ -1342,7 +1342,7 @@ function renderEmpty() {
         </ul>
         <h3>What RepoLens can analyse</h3>
         <ul class="small">
-          <li>Public GitHub repositories (private ones need GitHub sign-in, coming in the Maker plan).</li>
+          <li>Public GitHub repositories (private repositories are not supported yet).</li>
           <li>Up to 3,000 commits and 30 branches with the local Git engine; 300 commits per branch in GitHub mode.</li>
           <li>Repositories up to 200 MB (the hackathon limit is 50 MB).</li>
           <li>Imports in JavaScript/TypeScript, Python and Java, plus Go, C#, C/C++ (including Arduino .ino), PHP, Ruby, Rust, CSS and HTML. Other files appear by folder.</li>
@@ -1447,7 +1447,7 @@ function renderTab() {
 
 function showValidity(parsed) {
   validity.className = `validity ${parsed.valid ? 'ok' : 'bad'}`;
-  mount(validity, html`<span class="dot"></span><span>${parsed.valid ? `Valid link: ${parsed.fullName}${parsed.note ? ` — ${parsed.note}` : ''}` : `Invalid: ${parsed.reason}`}</span>`);
+  mount(validity, html`<span>${parsed.valid ? `Valid link: ${parsed.fullName}${parsed.note ? ` — ${parsed.note}` : ''}` : `Invalid: ${parsed.reason}`}</span>`);
 }
 
 async function start(value) {
@@ -1483,7 +1483,7 @@ async function start(value) {
     clearInterval(ticker);
     setTab(location.hash.slice(1) || 'overview');
     validity.className = 'validity ok';
-    mount(validity, html`<span class="dot"></span><span>Loaded ${parsed.fullName}: ${plural(S.kb.order.length, 'commit')} on ${plural(snap.branches.length, 'branch', 'branches')} in ${((Date.now() - t0) / 1000).toFixed(1)} s.</span>`);
+    mount(validity, html`<span>Loaded ${parsed.fullName}: ${plural(S.kb.order.length, 'commit')} on ${plural(snap.branches.length, 'branch', 'branches')} in ${((Date.now() - t0) / 1000).toFixed(1)} s.</span>`);
     remember(parsed.fullName);
     // API mode: index changed files in the background.
     if (!S.kb.indexed) {
@@ -1520,7 +1520,7 @@ input.addEventListener('input', () => { if (input.value.trim()) showValidity(par
   modePill.lastElementChild.textContent = S.health?.git ? 'Git engine' : S.health ? 'GitHub API (server)' : 'GitHub API (browser)';
   S.ai = !!S.health?.llm?.enabled;
   aiPill.classList.toggle('off', !S.ai);
-  aiPill.lastElementChild.textContent = S.ai ? `AI: ${S.health.llm.provider}` : 'AI: built-in engine';
+  aiPill.lastElementChild.textContent = S.ai ? `Iris + AI (${S.health.llm.provider})` : 'Iris: built-in engine';
   const repo = new URLSearchParams(location.search).get('repo');
   if (repo) start(repo); else renderEmpty();
 })();

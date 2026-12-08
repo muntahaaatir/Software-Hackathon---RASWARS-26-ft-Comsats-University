@@ -83,3 +83,11 @@ The rules require a complete record of AI assistance: the tool, the prompts, the
 **What the AI produced:** 23 named features in four groups; new Explore tabs (Snapshot, Story, Compare, Files with File Story and Time Machine) and new History filters (kind, size); chatbot named Iris; accounts with three roles and class codes; Teacher Studio (classes, roadmap, quiz maker, quiz tracker, assignment checker, lab activities); student and hobbyist dashboards; language switcher (`js/i18n.js`); separate Cookies and data storage page; two-level footer.
 
 **How we checked it:** 30 unit tests pass (new ones cover stack detection, docs health, entry points, story, Feature Finder, File Story with renames, branch comparison and translation coverage). End-to-end browser test: teacher signs up, creates a class and a quiz, a student signs up with the code and takes it, and the tracker shows the result. Real Book-Store repo checked in every tab, in English, Urdu and Japanese. TEAM: add your own review notes, and ask native speakers to check the translations.
+
+## Session 5: Parwaaz Lab look, landing page rebuild (9 Dec 2026)
+
+**Prompt (summary):** Use the front-page aesthetics of our Parwaaz Lab site (screenshots supplied), keep it light, change the tagline, keep the font and word animation the same, remove small decorative markers, add a proper description and mission, remove “mandatory/optional” labels and the repeated Book Store repo, remove pricing, make it cinematic, keep log in available at the side at all times.
+
+**What the AI produced:** new palette and fonts matched by eye from the screenshots (DM Serif Display, Space Grotesk, IBM Plex Sans, Space Mono, Archivo for the big word), new tagline “Every repository has a story. We help you read it.”, the navy word panel with outline/filled word changes and ticker, About and Mission section, four numbered feature sections that rise into view, roles band, Why GitHub band, “Evidence first, AI second” box, striped navy footer, and a side Log in · Sign up tab that opens a sliding panel on every page. Pricing, the transit map, tags and status dots were removed.
+
+**How we checked it:** 30 unit tests pass; every page and Explore tab screenshotted on desktop and mobile with no console errors. TEAM: the fonts were matched from screenshots, not from the Parwaaz Lab source code; compare them side by side.
