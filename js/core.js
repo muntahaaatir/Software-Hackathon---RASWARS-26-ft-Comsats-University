@@ -149,7 +149,7 @@ export function download(filename, text, type = 'text/plain') {
 // ===== config =====
 export const APP_NAME = 'RepoLens';
 
-/** Repositories provided by the RASathon organisers (shown as one-click examples). */
+/** One-click example repositories. */
 export const SAMPLE_REPOS = [
   { url: 'https://github.com/JosephDoUrden/Book-Store-Project', label: 'Book Store Project' },
   { url: 'https://github.com/upstash/jstack', label: 'jstack' },
@@ -804,29 +804,15 @@ const NAV = [
 ];
 
 const FOOTER_BAND = [
-  ['Repo Snapshot', featureHref('overview')], ['Project Story', featureHref('story')], ['Feature Finder', featureHref('story')],
-  ['Compare branches', featureHref('compare')], ['Time Machine', featureHref('files')], ['Dependency Map', featureHref('map')],
-  ['Ask Iris', featureHref('ask')], ['Teacher Studio', 'classroom.html'], ['Git Academy', 'learn.html'],
+  ['Snapshot', 'explore.html#overview'], ['Story', 'explore.html#story'], ['History', 'explore.html#history'],
+  ['Ask Iris', 'explore.html#ask'], ['Teacher Studio', 'classroom.html'], ['Git Academy', 'learn.html'],
 ];
 
 const FOOTER = [
-  { title: 'Explore', links: [
-    ['explore.html', 'Explore a repository'], [featureHref('overview'), 'Snapshot'], [featureHref('story'), 'Story'], [featureHref('history'), 'Commit history'],
-    [featureHref('compare'), 'Compare'], [featureHref('files'), 'Files and Time Machine'], [featureHref('map'), 'Dependency map'], [featureHref('insights'), 'Insights'], [featureHref('ask'), 'Ask Iris'] ] },
-  { title: 'Learn', links: [
-    ['learn.html', 'Git Academy'], ['learn.html#explainer', 'Command explainer'], ['learn.html#coach', 'Commit message coach'],
-    ['learn.html#fixes', 'Undo a mistake'], ['learn.html#cheatsheet', 'Cheat sheet'], ['learn.html#glossary', 'Glossary'], ['index.html#why', 'Why GitHub'] ] },
-  { title: 'Teach', links: [
-    ['classroom.html#classes', 'Teacher Studio'], ['classroom.html#roadmap', 'Course roadmap'], ['classroom.html#quizzes', 'Quiz maker'],
-    ['classroom.html#tracker', 'Quiz tracker'], ['classroom.html#checker', 'Assignment checker'], ['classroom.html#kit', 'Lab activities'] ] },
-  { title: 'Account', links: [
-    ['account.html?mode=signup', 'Create account'], ['account.html?mode=login', 'Log in'], ['account.html', 'Your dashboard'],
-    ['index.html#join', 'Roles'] ] },
-  { title: 'RepoLens', links: [
-    ['info.html#about', 'About Team Scubatronics'], ['info.html#privacy', 'Privacy policy'], ['info.html#cookies', 'Cookies and data storage'],
-    ['info.html#terms', 'Terms of use'], ['index.html#ai', 'How we use AI'] ] },
+  { title: 'Use RepoLens', links: [['explore.html', 'Explore a repository'], ['index.html#features', 'What it does'], ['learn.html', 'Git Academy'], ['classroom.html', 'Teacher Studio']] },
+  { title: 'Your account', links: [['account.html', 'Dashboard'], ['settings.html', 'Account settings'], ['settings.html#delete', 'Delete account']] },
+  { title: 'About', links: [['info.html#about', 'About us'], ['info.html#privacy', 'Privacy and security'], ['info.html#cookies', 'Cookies and data'], ['info.html#terms', 'Terms of use']] },
 ];
-
 
 const langSelect = (id) => html`<label class="sr-only" for="${id}">Language</label><select class="lang-select" id="${id}" translate="no">${LANGUAGES.map((l) => html`<option value="${l.code}" ${l.code === currentLang() ? raw('selected') : ''}>${l.name}</option>`)}</select>`;
 
@@ -849,7 +835,7 @@ export function initLayout() {
           ${NAV.map((n) => html`<a href="${n.href}" ${current(n.href) ? raw('aria-current="page"') : ''}>${n.label}</a>`)}
         </div>
         <span class="nav-spacer"></span>
-        <a class="btn btn-outline btn-small" href="${featureHref('ask')}">Ask Iris</a>
+        <a class="btn btn-outline btn-small" href="explore.html#ask">Ask Iris</a>
         ${langSelect('lang-top')}
       </div>
     </nav>`);
@@ -857,13 +843,15 @@ export function initLayout() {
   mount($('#site-footer'), html`
     <div class="footer-stripes" aria-hidden="true"></div>
     <div class="footer-band">
-      <span class="band-title">Popular tools</span>
-      <nav aria-label="Popular tools">${FOOTER_BAND.map(([label, href]) => html`<a href="${href}">${label}</a>`)}</nav>
+      <nav aria-label="Main tools">${FOOTER_BAND.map(([label, href]) => html`<a href="${href}">${label}</a>`)}</nav>
+      ${user
+        ? html`<a class="btn btn-rose btn-small" href="account.html">My dashboard</a>`
+        : html`<span class="band-auth"><button class="btn btn-rose btn-small" type="button" data-band-auth="login">Log in</button><button class="btn btn-ghost btn-small" type="button" data-band-auth="signup">Sign up</button></span>`}
     </div>
     <div class="footer-inner">
       <div class="footer-brand">
         <a class="brand" href="index.html" translate="no"><span class="brand-name">RepoLens</span><span class="brand-team">Team Scubatronics</span></a>
-        <p>Every repository has a story. RepoLens helps students, teachers, hobbyists and professionals read it, with the evidence for every answer.</p>
+        <p>Every repository has a story. We help you read it.</p>
         ${langSelect('lang-foot')}
       </div>
       <div class="footer-cols">
@@ -872,10 +860,10 @@ export function initLayout() {
     </div>
     <div class="footer-base">
       <p>© ${new Date().getFullYear()} Team Scubatronics, Lahore</p>
-      <p>Built for RASathon 1.0, Raswars ’26, COMSATS University</p>
       <p>No cookies · No ad trackers</p>
       <p>Repository data from GitHub. Not affiliated with GitHub.</p>
     </div>`);
+  $$('[data-band-auth]').forEach((b) => b.addEventListener('click', () => openAuth({ mode: b.dataset.bandAuth })));
 
   // Account: a tab on the side of every page. Logged out it opens the sign-up / log-in panel.
   const side = document.createElement('div');

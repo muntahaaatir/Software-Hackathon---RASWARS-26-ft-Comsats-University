@@ -16,7 +16,7 @@
     <div class="wrap info">
       <div class="info-tabs" role="tablist" aria-label="Information pages">
         <button role="tab" id="tab-about" aria-controls="about" aria-selected="true">About Team Scubatronics</button>
-        <button role="tab" id="tab-privacy" aria-controls="privacy" aria-selected="false" tabindex="-1">Privacy policy</button>
+        <button role="tab" id="tab-privacy" aria-controls="privacy" aria-selected="false" tabindex="-1">Privacy and security</button>
         <button role="tab" id="tab-cookies" aria-controls="cookies" aria-selected="false" tabindex="-1">Cookies and data storage</button>
         <button role="tab" id="tab-terms" aria-controls="terms" aria-selected="false" tabindex="-1">Terms of use</button>
       </div>
@@ -29,32 +29,54 @@
         <p>We take part in school and university level STEM competitions, robotics competitions and hackathons. We are self-funded and do all the work ourselves, with some guidance from our mentors.</p>
         <h2>Why we built RepoLens</h2>
         <p>Every one of our projects ends up on GitHub: robot code, sketches, websites. The hard part was never writing our own code. It was opening someone else’s repository and not knowing where to begin. RepoLens is the guide we wanted when we started.</p>
-        <p class="muted small">RepoLens was built for RASathon 1.0 at Raswars ’26, COMSATS University. Find us on GitHub: <a href="https://github.com/muntahaaatir" rel="noopener">@muntahaaatir</a>.</p>
+        <p class="muted small">Find us on GitHub: <a href="https://github.com/muntahaaatir" rel="noopener">@muntahaaatir</a>.</p>
       </article>
 
       <article class="info-panel prose" id="privacy" role="tabpanel" aria-labelledby="tab-privacy" hidden>
-        <h1>Privacy policy</h1>
-        <p class="lede">Short version: RepoLens has no tracking, no adverts and no analytics. Your account lives in your own browser, not on our servers.</p>
-        <p class="muted small">Last updated 8 December 2026. RepoLens is a student hackathon prototype.</p>
+        <h1>Privacy and security</h1>
+        <p class="lede">RepoLens has no adverts, no analytics and no tracking. Your account lives in your own browser, not on our server. This page explains, in plain words, what we keep, what leaves your device, and how the code protects you.</p>
+        <p class="muted small">Last updated 9 December 2026.</p>
 
-        <p>RepoLens has no adverts, analytics or tracking. For what is saved on your device, see <a href="#cookies">Cookies and data storage</a>.</p>
+        <h2>The short version</h2>
+        <ul>
+          <li>Your account, progress and saved repositories are stored in <strong>your browser</strong>, not on a server.</li>
+          <li>Your password is never saved. Only a scrambled version of it (a “hash”) is kept, and it cannot be turned back into the password.</li>
+          <li>RepoLens only <strong>reads</strong> public repositories. It never changes, uploads to or runs anything in them.</li>
+          <li>There are no cookies, adverts or trackers.</li>
+        </ul>
+
+        <h2>How your password is protected</h2>
+        <p>When you create an account, your password is mixed with a random value called a <strong>salt</strong> and run through a slow mathematical function called <strong>PBKDF2-SHA256</strong> 210,000 times. Only the result is stored. Even someone who copied your browser’s storage could not read your password, and guessing it would take a very long time. When you log in, RepoLens repeats the same steps and compares the results in a way that does not leak timing clues. After five wrong tries, logging in is paused for a short while, and the pause grows longer with each further attempt.</p>
+        <p>Because the account is in your browser, we cannot reset a forgotten password. Please make a new password just for RepoLens and never reuse your email password.</p>
 
         <h2>What leaves your device</h2>
         <ul>
-          <li><strong>GitHub.</strong> When you explore a repository, its public history and files are requested from GitHub, either directly or through our server. GitHub’s own privacy statement applies to those requests.</li>
-          <li><strong>Our server.</strong> The repository name and, in the chat, your question are sent to our server to be answered. Your questions are not saved. The server may keep a temporary copy of a public repository so the next visit loads faster. To stop abuse, the server briefly counts AI requests per IP address in memory; nothing is written to disk.</li>
-          <li><strong>AI provider (optional).</strong> If AI answers are switched on and you tick “Let AI phrase answers”, your question and short extracts from the repository are sent to the AI provider we configured. Nothing about your account is included.</li>
-          <li><strong>Hosting and fonts.</strong> Our host (Vercel) keeps standard server logs, and fonts load from Google Fonts. Both can see your IP address as part of normal web traffic.</li>
+          <li><strong>To GitHub:</strong> when you open a repository, its public history and files are requested from GitHub, either directly or through our server. GitHub’s own privacy statement applies to those requests.</li>
+          <li><strong>To our server:</strong> the repository name and, when you ask Iris something, your question. Questions are not saved. To stop abuse, the server briefly counts AI requests per internet address in memory, and nothing is written to disk.</li>
+          <li><strong>To an AI provider (optional):</strong> only if AI answers are switched on and you tick “Let AI phrase answers”. Then your question and short extracts from the repository are sent. Nothing about your account is included.</li>
+          <li><strong>To our host and font service:</strong> the site is hosted on Vercel and its fonts come from Google Fonts. Like any website, they can see your internet address.</li>
         </ul>
 
-        <h2>Private repositories</h2>
-        <p>RepoLens only reads public repositories. Don’t paste links to private code you aren’t allowed to share.</p>
+        <h2>What happens to repository files</h2>
+        <p>To read a repository’s full history, our server makes a read-only copy of the public repository (a “bare clone”) in a temporary folder, so the next visit loads faster. This copy has no working files and is never run: RepoLens only reads the commit history and the text of files. On the hosted version, the server asks GitHub for the same information instead. Private repositories are not supported, so please don’t paste links to code you aren’t allowed to share.</p>
+
+        <h2>How the code keeps the site safe</h2>
+        <ul>
+          <li><strong>Every input is checked.</strong> Repository names, commit IDs and file paths must match strict patterns before they are used, so nobody can sneak in a command or reach files outside the repository.</li>
+          <li><strong>No shell commands.</strong> Git runs as a separate program with a fixed list of arguments, never through a command line that could be tricked.</li>
+          <li><strong>Read-only GitHub access.</strong> The server can only ask GitHub for public information. It cannot write to any repository.</li>
+          <li><strong>Secrets stay secret.</strong> Keys for GitHub and the AI provider live in server settings, never in the code or in your browser, and are kept out of our own repository.</li>
+          <li><strong>Safe pages.</strong> Text from repositories (commit messages, file names) is always displayed as plain text, so it cannot run as code in your browser. Security headers stop the site being loaded inside other sites and limit where scripts may come from.</li>
+          <li><strong>Safe downloads.</strong> Spreadsheets exported from Teacher Studio are cleaned so a cell can’t be turned into a formula that runs when opened.</li>
+          <li><strong>Safe redirects.</strong> After logging in you are only ever sent to a RepoLens page.</li>
+          <li><strong>Fair use limits.</strong> AI requests are limited per minute so the service stays available for everyone.</li>
+        </ul>
 
         <h2>Children</h2>
-        <p>RepoLens is made for students. If you are under 13, please use it with a parent or teacher. We don’t knowingly collect anything from anyone, because account data never leaves the browser.</p>
+        <p>RepoLens is made for students. If you are under 13, please use it with a parent or teacher. Account data never leaves the browser.</p>
 
         <h2>Questions or changes</h2>
-        <p>If this policy changes, we’ll update the date above. Contact us through GitHub at <a href="https://github.com/muntahaaatir" rel="noopener">@muntahaaatir</a>.</p>
+        <p>If this policy changes, the date above will change too. Contact us through GitHub at <a href="https://github.com/muntahaaatir" rel="noopener">@muntahaaatir</a>.</p>
       </article>
 
       <article class="info-panel prose" id="cookies" role="tabpanel" aria-labelledby="tab-cookies" hidden>

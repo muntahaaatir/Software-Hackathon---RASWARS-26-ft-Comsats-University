@@ -68,7 +68,8 @@ On Vercel, RepoLens uses **GitHub-API mode** by default (serverless functions ha
 
 ```
 index.html  explore.html  learn.html  classroom.html  account.html   the main pages
-info.html                         About us, Privacy policy, Cookies and data storage, Terms of use
+info.html                         About us, Privacy and security, Cookies and data, Terms of use
+settings.html                     Account settings: my information, role, token, download data, delete account
 style.css                                                           all styling
 
 js/core.js      shared by every page: helpers, header/footers, accounts, classes and quizzes, URL check, GitHub data

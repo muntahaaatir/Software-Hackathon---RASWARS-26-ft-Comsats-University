@@ -91,3 +91,11 @@ The rules require a complete record of AI assistance: the tool, the prompts, the
 **What the AI produced:** new palette and fonts matched by eye from the screenshots (DM Serif Display, Space Grotesk, IBM Plex Sans, Space Mono, Archivo for the big word), new tagline “Every repository has a story. We help you read it.”, the navy word panel with outline/filled word changes and ticker, About and Mission section, four numbered feature sections that rise into view, roles band, Why GitHub band, “Evidence first, AI second” box, striped navy footer, and a side Log in · Sign up tab that opens a sliding panel on every page. Pricing, the transit map, tags and status dots were removed.
 
 **How we checked it:** 30 unit tests pass; every page and Explore tab screenshotted on desktop and mobile with no console errors. TEAM: the fonts were matched from screenshots, not from the Parwaaz Lab source code; compare them side by side.
+
+## Session 6: organisation and beginner explanations (9 Dec 2026)
+
+**Prompt (summary):** The word animation should fill the first screen; remove hackathon references from the site; more detailed, simpler descriptions for beginners instead of bullet pointers; log in in the top footer too; explain the dashboard under the welcome; move settings (my info, delete account) to their own page linked from the footer; explain security and how files are handled in the privacy page; make the information tools interactive and well structured; shorter footer; less clutter overall.
+
+**What the AI produced:** full-screen opening with the tagline; plain-language sections (Start here, What RepoLens is, four features as short paragraphs, roles, Why GitHub); new settings page; dashboards rebuilt as one column with an explanation; Explore side menu grouped by question with an explanation at the top of every tool; interactive Snapshot (click a language to list its files, click a tool to learn what it does, open each docs check to see why it matters); expanded Privacy and security page; three-column footer with Log in and Sign up in its top band.
+
+**How we checked it:** 30 unit tests pass; sign-up, dashboard, settings, Explore and privacy pages screenshotted with no console errors. TEAM: add your own review notes.

@@ -395,43 +395,29 @@ const PROFILE_CHECKLIST = [
   ['streak', 'Commit small changes often, with clear messages'],
 ];
 
-function sharedPanels(me) {
-  return html`
-    <section class="panel panel-pad">
-      <h2>Profile</h2>
-      <form id="profile">
-        <div class="field"><label for="p-name">Name</label><input id="p-name" value="${me.name}"></div>
-        <div class="field"><label for="p-role">Role</label><select id="p-role">${Object.entries(ROLES).map(([k, r]) => html`<option value="${k}" ${k === me.role ? raw('selected') : ''}>${r.label}</option>`)}</select></div>
-        <p class="small muted">Email: ${me.email} · member since ${fmtDate(me.createdAt)}</p>
-        <button class="btn btn-small btn-primary" type="submit">Save profile</button>
-      </form>
-    </section>
-    <section class="panel panel-pad">
-      <h2>GitHub token (optional)</h2>
-      <p class="small muted">Only needed when RepoLens runs without its server: GitHub allows 60 requests an hour without a token. Create a token with no scopes at github.com/settings/tokens. It is kept in this browser only.</p>
-      <form id="token-form" class="tool-row">
-        <label class="sr-only" for="gh-token">GitHub token</label>
-        <input id="gh-token" type="password" autocomplete="off" placeholder="${getUserToken() ? 'A token is saved' : 'ghp_…'}">
-        <button class="btn btn-small btn-quiet" type="submit">Save</button>
-      </form>
-      ${getUserToken() ? html`<button class="link-btn small" type="button" id="clear-token">Remove saved token</button>` : ''}
-    </section>
-    <section class="panel panel-pad">
-      <h2>Delete account</h2>
-      <p class="small muted">Removes your account and everything saved in it from this browser.</p>
-      <button class="btn btn-small btn-danger" type="button" id="delete">Delete my account</button>
-    </section>`;
-}
+const DASH_INTRO = {
+  student: 'This is your dashboard: the one page where your class work comes together. Your teacher’s class shows what to learn this week and what to practise. Quizzes appear here as soon as your teacher sets them, and you can take them straight away and see which answers were right. Your Git Academy lessons are listed below so you always know what is next.',
+  maker: 'This is your dashboard: a home for the projects you build. Save the repositories you work on and reopen any of them in one click, straight into the view you need. Use the project tools before you merge, when something breaks, or when you want to know when a feature was added. The checklist at the end turns your GitHub profile into a portfolio.',
+  teacher: 'This is your dashboard: a quick view of your classes. Each class has a code that students enter when they sign up, and they then appear in your class list with their progress. Open Teacher Studio to follow the six-week roadmap, write quizzes and see the results.',
+};
 
-function savedReposPanel(data, title = 'Saved repositories') {
-  return html`<section class="panel panel-pad">
+const TOOL_TILES = [
+  ['overview', 'Snapshot', 'Find out what a project does, what it is built with and where the program starts.'],
+  ['story', 'Story and Feature Finder', 'Read the project’s history as short chapters, or find when a feature was added.'],
+  ['compare', 'Compare branches', 'See exactly what a branch adds before you merge it into your main code.'],
+  ['files', 'Time Machine', 'Browse your project as it was on any day, and see every change to one file.'],
+];
+
+function openRepoBlock(data, title) {
+  return html`<section class="dash-section">
     <h2>${title}</h2>
-    <form class="tool-row" id="open-repo"><label class="sr-only" for="open-url">Repository link</label><input id="open-url" placeholder="https://github.com/owner/repository"><button class="btn btn-small btn-primary" type="submit">Open</button></form>
-    ${data.savedRepos?.length ? html`<ul class="saved-list">${data.savedRepos.map((r) => html`<li><span><a href="explore.html?repo=${encodeURIComponent(r.fullName)}">${r.fullName}</a><br>
-        <span class="small quick-links">${[['overview', 'Snapshot'], ['story', 'Story'], ['compare', 'Compare'], ['files', 'Time Machine'], ['ask', 'Ask Iris']].map(([t, l]) => html`<a href="explore.html?repo=${encodeURIComponent(r.fullName)}#${t}">${l}</a> `)}</span></span>
-        <button class="link-btn small" type="button" data-unsave="${r.fullName}">remove</button></li>`)}</ul>`
-      : html`<p class="muted small">Nothing saved yet. Use “Save to my account” on any repository.</p>`}
-    ${data.recent?.length ? html`<h3>Recently opened</h3><p class="small">${data.recent.map((r) => html`<a href="explore.html?repo=${encodeURIComponent(r)}">${r}</a><br>`)}</p>` : ''}
+    <p class="dash-help">Paste a GitHub link to open any public repository. Repositories you save from the Explore page are listed here, with shortcuts to each view.</p>
+    <form class="tool-row dash-open" id="open-repo"><label class="sr-only" for="open-url">Repository link</label><input id="open-url" placeholder="https://github.com/owner/repository"><button class="btn btn-primary" type="submit">Open</button></form>
+    ${data.savedRepos?.length ? html`<ul class="repo-cards">${data.savedRepos.map((r) => html`<li>
+        <div><a class="repo-name" href="explore.html?repo=${encodeURIComponent(r.fullName)}">${r.fullName}</a><span class="small muted">Saved ${fmtDate(r.savedAt)}</span></div>
+        <nav class="repo-jump" aria-label="Open ${r.fullName} at">${[['overview', 'Snapshot'], ['story', 'Story'], ['history', 'History'], ['ask', 'Ask Iris']].map(([t, l]) => html`<a href="explore.html?repo=${encodeURIComponent(r.fullName)}#${t}">${l}</a>`)}</nav>
+        <button class="link-btn small" type="button" data-unsave="${r.fullName}">Remove</button></li>`)}</ul>`
+      : html`<p class="empty-note">No saved repositories yet. Open one, then press “Save to my account”.</p>`}
   </section>`;
 }
 
@@ -441,57 +427,56 @@ function studentDash(me, data) {
   const week = cls ? ROADMAP.find((w) => w.week === cls.week) || ROADMAP[0] : null;
   const mine = cls ? quizAttempts({ code: cls.code, email: me.email }) : [];
   return html`
-    <section class="panel panel-pad wide" id="my-class">
+    <section class="dash-section" id="my-class">
       <h2>My class</h2>
       ${cls ? html`
-        <p><strong>${cls.name}</strong>${cls.subject ? ` · ${cls.subject}` : ''}<br><span class="small muted">Teacher: ${cls.teacherName} · code <code>${cls.code}</code> · joined ${fmtDate(me.joinedAt)}</span></p>
-        <div class="this-week"><span class="small muted">This week: week ${week.week} of ${ROADMAP.length}</span><h3>${week.title}</h3>
-          <p class="small">${week.goals.join(' · ')}</p>
-          <p class="small">Lessons: ${week.lessons.map((id) => { const l = LESSONS.find((x) => x.id === id); return html`<a href="learn.html#lesson-${id}">${l.title}</a>${data.progress?.[id]?.done ? ' ✓' : ''} `; })}</p>
-          <p class="small"><strong>Practice:</strong> ${week.task}</p></div>
+        <p class="dash-help">You are in <strong>${cls.name}</strong>${cls.subject ? ` (${cls.subject})` : ''}, taught by ${cls.teacherName}.</p>
+        <div class="week-card">
+          <p class="week-of">This week · week ${week.week} of ${ROADMAP.length}</p>
+          <h3>${week.title}</h3>
+          <p>By the end of the week you should be able to: ${week.goals.join(', and ').toLowerCase()}.</p>
+          <p><strong>Read:</strong> ${week.lessons.map((id, i) => { const l = LESSONS.find((x) => x.id === id); return html`${i ? ' and ' : ''}<a href="learn.html#lesson-${id}">${l.title}</a>${data.progress?.[id]?.done ? ' (done)' : ''}`; })}.</p>
+          <p><strong>Practise:</strong> ${week.task}</p>
+        </div>
         <button class="link-btn small" type="button" id="leave-class">Leave this class</button>`
-      : html`<p class="muted">You haven’t joined a class yet. Ask your teacher for the class code.</p>
-        <form class="tool-row" id="join-form"><label class="sr-only" for="join-code">Class code</label><input id="join-code" class="mono" maxlength="8" placeholder="Class code, e.g. K7M2QX"><button class="btn btn-small btn-primary" type="submit">Join class</button></form>
+      : html`<p class="dash-help">You haven’t joined a class yet. Your teacher has a six-letter class code. Type it here and your class, lessons and quizzes will appear on this page.</p>
+        <form class="tool-row dash-open" id="join-form"><label class="sr-only" for="join-code">Class code</label><input id="join-code" class="mono" maxlength="8" placeholder="Class code, e.g. K7M2QX"><button class="btn btn-primary" type="submit">Join class</button></form>
         <p class="field-error" id="join-error"></p>`}
     </section>
-    ${cls ? html`<section class="panel panel-pad wide" id="my-quizzes">
-      <h2>Quizzes from your teacher</h2>
-      ${cls.quizzes.length ? html`<table class="table"><thead><tr><th>Quiz</th><th class="num">Questions</th><th>Due</th><th>Your best</th><th></th></tr></thead><tbody>${cls.quizzes.map((q) => {
+    ${cls ? html`<section class="dash-section" id="my-quizzes">
+      <h2>Quizzes</h2>
+      <p class="dash-help">Quizzes from your teacher. You can take each one as many times as you like; your teacher sees your best score.</p>
+      ${cls.quizzes.length ? html`<ul class="quiz-cards">${cls.quizzes.map((q) => {
         const tries = mine.filter((a) => a.quizId === q.id);
         const best = tries.length ? Math.max(...tries.map((a) => a.score)) : null;
-        return html`<tr><td>${q.title}</td><td class="num">${q.questions.length}</td><td class="small">${q.due ? fmtDate(q.due) : '—'}</td><td>${best === null ? html`<span class="muted small">not taken</span>` : html`${best}/${q.questions.length} <span class="small muted">(${plural(tries.length, 'try', 'tries')})</span>`}</td><td><button class="btn btn-small ${best === null ? 'btn-primary' : 'btn-quiet'}" type="button" data-take="${q.id}">${best === null ? 'Take quiz' : 'Try again'}</button></td></tr>`;
-      })}</tbody></table>` : html`<p class="muted small">Your teacher hasn’t set a quiz yet.</p>`}
+        return html`<li><div><strong>${q.title}</strong><span class="small muted">${plural(q.questions.length, 'question')}${q.due ? ` · due ${fmtDate(q.due)}` : ''}</span></div>
+          <span class="quiz-score">${best === null ? 'Not taken yet' : `Best: ${best} of ${q.questions.length}`}</span>
+          <button class="btn btn-small ${best === null ? 'btn-primary' : 'btn-outline'}" type="button" data-take="${q.id}">${best === null ? 'Take quiz' : 'Try again'}</button></li>`;
+      })}</ul>` : html`<p class="empty-note">Your teacher hasn’t set a quiz yet. It will appear here.</p>`}
       <div id="quiz-run"></div>
     </section>` : ''}
-    <section class="panel panel-pad">
+    <section class="dash-section">
       <h2>Git Academy</h2>
-      <p><span class="score">${done}</span><span class="muted">/${LESSONS.length} lessons</span></p>
+      <p class="dash-help">Nine short lessons, about five minutes each, from “what is Git?” to reading someone else’s project. You have finished <strong>${done} of ${LESSONS.length}</strong>.</p>
       <div class="bar"><span style="width:${Math.round((done / LESSONS.length) * 100)}%"></span></div>
-      <ul class="roadmap-mini">${LESSONS.map((l) => html`<li class="${data.progress?.[l.id]?.done ? 'done' : ''}"><a href="learn.html#lesson-${l.id}">${l.title}</a></li>`)}</ul>
-      <p><a class="btn btn-small btn-quiet" href="learn.html#coach">Commit message coach</a></p>
+      <ol class="lesson-steps">${LESSONS.map((l) => html`<li class="${data.progress?.[l.id]?.done ? 'done' : ''}"><a href="learn.html#lesson-${l.id}">${l.title}</a><span>${data.progress?.[l.id]?.done ? 'Finished' : `${l.minutes} min`}</span></li>`)}</ol>
     </section>
-    ${savedReposPanel(data)}`;
+    ${openRepoBlock(data, 'Repositories')}`;
 }
 
 function makerDash(me, data) {
   const check = data.checklist || {};
   const n = PROFILE_CHECKLIST.filter(([id]) => check[id]).length;
   return html`
-    ${savedReposPanel(data, 'Your workspace')}
-    <section class="panel panel-pad">
+    ${openRepoBlock(data, 'Your workspace')}
+    <section class="dash-section">
       <h2>Project tools</h2>
-      <ul class="tool-links">
-        <li><a href="explore.html#overview"><strong>Repo Snapshot</strong></a><span class="small muted">Purpose, stack, entry points and docs health for any repo.</span></li>
-        <li><a href="explore.html#compare"><strong>Compare branches</strong></a><span class="small muted">What a branch adds before you merge it.</span></li>
-        <li><a href="explore.html#story"><strong>Feature Finder</strong></a><span class="small muted">The commit where something was first added.</span></li>
-        <li><a href="explore.html#files"><strong>Time Machine</strong></a><span class="small muted">Browse your project as it was at any commit.</span></li>
-        <li><a href="learn.html#fixes"><strong>Undo a mistake</strong></a><span class="small muted">Safe recipes for the scary Git moments.</span></li>
-        <li><a href="learn.html#cheatsheet"><strong>Cheat sheet</strong></a><span class="small muted">The commands you use every week.</span></li>
-      </ul>
+      <p class="dash-help">Four tools you will reach for most. Each one opens on the repository you choose.</p>
+      <div class="tool-tiles">${TOOL_TILES.map(([tab, name, text]) => html`<a class="tool-tile" href="explore.html#${tab}"><strong>${name}</strong><span>${text}</span></a>`)}</div>
     </section>
-    <section class="panel panel-pad">
+    <section class="dash-section">
       <h2>GitHub profile checklist</h2>
-      <p class="small muted">${n} of ${PROFILE_CHECKLIST.length} done. A tidy profile works like a portfolio for internships, universities and competitions.</p>
+      <p class="dash-help">A tidy GitHub profile works like a portfolio for internships, universities and competitions. Tick each step as you finish it. You have done <strong>${n} of ${PROFILE_CHECKLIST.length}</strong>.</p>
       <div class="bar"><span style="width:${Math.round((n / PROFILE_CHECKLIST.length) * 100)}%"></span></div>
       <ul class="checklist" id="checklist">${PROFILE_CHECKLIST.map(([id, text]) => html`<li><label><input type="checkbox" data-check="${id}" ${check[id] ? raw('checked') : ''}> ${text}</label></li>`)}</ul>
     </section>`;
@@ -500,21 +485,22 @@ function makerDash(me, data) {
 function teacherDash(me) {
   const list = teacherClasses();
   return html`
-    <section class="panel panel-pad wide">
+    <section class="dash-section">
       <h2>Your classes</h2>
-      ${list.length ? html`<table class="table"><thead><tr><th>Class</th><th>Code</th><th class="num">Students</th><th class="num">Quizzes</th><th>Week</th></tr></thead><tbody>
-        ${list.map((c) => html`<tr><td><a href="classroom.html?class=${c.code}#classes">${c.name}</a></td><td><code>${c.code}</code></td><td class="num">${classRoster(c.code).length}</td><td class="num">${c.quizzes.length}</td><td>${c.week} of ${ROADMAP.length}</td></tr>`)}
-      </tbody></table>` : html`<p class="muted">No classes yet. Create one in Teacher Studio and share its code with your students.</p>`}
-      <p><a class="btn btn-small btn-primary" href="classroom.html">Open Teacher Studio</a></p>
+      ${list.length ? html`<ul class="class-cards">${list.map((c) => html`<li>
+          <div><a class="repo-name" href="classroom.html?class=${c.code}#classes">${c.name}</a><span class="small muted">Code ${c.code} · week ${c.week} of ${ROADMAP.length}</span></div>
+          <span>${plural(classRoster(c.code).length, 'student')}</span><span>${plural(c.quizzes.length, 'quiz', 'quizzes')}</span></li>`)}</ul>`
+        : html`<p class="empty-note">No classes yet. Create one in Teacher Studio and give its code to your students.</p>`}
+      <p><a class="btn btn-primary" href="classroom.html">Open Teacher Studio</a></p>
     </section>
-    <section class="panel panel-pad">
-      <h2>Teaching shortcuts</h2>
-      <ul class="tool-links">
-        <li><a href="classroom.html#roadmap"><strong>Course roadmap</strong></a><span class="small muted">Six weeks, from first commit to reading real projects.</span></li>
-        <li><a href="classroom.html#quizzes"><strong>Quiz maker</strong></a><span class="small muted">Write questions or pick from the bank.</span></li>
-        <li><a href="classroom.html#tracker"><strong>Quiz tracker</strong></a><span class="small muted">Scores, completion and the hardest questions.</span></li>
-        <li><a href="classroom.html#checker"><strong>Assignment checker</strong></a><span class="small muted">Grade student repositories against a rubric.</span></li>
-      </ul>
+    <section class="dash-section">
+      <h2>What Teacher Studio does</h2>
+      <div class="tool-tiles">
+        <a class="tool-tile" href="classroom.html#roadmap"><strong>Course roadmap</strong><span>A six-week plan, from a first commit to reading a real project, with lessons and practice tasks.</span></a>
+        <a class="tool-tile" href="classroom.html#quizzes"><strong>Quiz maker</strong><span>Write your own questions, or add ready-made ones from the question bank.</span></a>
+        <a class="tool-tile" href="classroom.html#tracker"><strong>Quiz tracker</strong><span>See who has taken each quiz, the class average and the questions most students got wrong.</span></a>
+        <a class="tool-tile" href="classroom.html#checker"><strong>Assignment checker</strong><span>Grade student repositories against a rubric: commits, teamwork, messages and required files.</span></a>
+      </div>
     </section>`;
 }
 
@@ -528,24 +514,17 @@ PAGES.account = () => {
     const welcome = new URLSearchParams(location.search).has('welcome');
     const dash = me.role === 'teacher' ? teacherDash(me) : me.role === 'student' ? studentDash(me, data) : makerDash(me, data);
     mount($('#account'), html`
-      <div class="page-head">
+      <div class="dash-head">
+        <p class="kicker">${ROLES[me.role].label} dashboard</p>
         <h1>${welcome ? `Welcome, ${me.name.split(' ')[0]}.` : `Hi, ${me.name.split(' ')[0]}.`}</h1>
-        <p><span class="role-badge">${ROLES[me.role].label}</span> ${ROLES[me.role].blurb}.</p>
+        <p class="dash-intro">${DASH_INTRO[me.role]}</p>
+        <p class="small muted">Your name, role, language and account options are in <a href="settings.html">Account settings</a>.</p>
       </div>
-      <div class="dash">${dash}${sharedPanels(me)}</div>`);
-    wire(me, data);
+      <div class="dash-stack">${dash}</div>`);
+    wire(me);
   }
 
-  function wire(me, data) {
-    $('#profile').addEventListener('submit', (e) => { e.preventDefault(); updateProfile({ name: $('#p-name').value, role: $('#p-role').value }); toast('Profile saved'); render(); });
-    $('#token-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const t = $('#gh-token').value.trim();
-      if (!/^(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}$/.test(t)) { toast('That does not look like a GitHub token', 'error'); return; }
-      setUserToken(t); toast('Token saved in this browser'); render();
-    });
-    $('#clear-token')?.addEventListener('click', () => { setUserToken(''); render(); });
-    $('#delete').addEventListener('click', () => { if (confirm('Delete your RepoLens account and all saved data from this browser?')) { deleteAccount(); location.href = 'index.html'; } });
+  function wire(me) {
     $('#open-repo')?.addEventListener('submit', (e) => {
       e.preventDefault();
       const p = parseRepoUrl($('#open-url').value);
@@ -577,7 +556,6 @@ PAGES.account = () => {
     });
   }
 
-  // One delegated listener for the "remove" buttons (survives re-renders).
   $('#account').addEventListener('click', (e) => {
     const name = e.target.dataset?.unsave;
     if (!name) return;
@@ -587,6 +565,77 @@ PAGES.account = () => {
     render();
   });
   render();
+};
+
+// ===== account settings =====
+PAGES.settings = () => {
+  const me = currentUser();
+  if (!me) {
+    mount($('#settings'), html`<div class="dash-head"><h1>Account settings</h1><p class="dash-intro">Log in to see and change your account details.</p><button class="btn btn-primary" type="button" id="set-login">Log in</button></div>`);
+    $('#set-login').addEventListener('click', () => openAuth({ mode: 'login' }));
+    return;
+  }
+  const cls = me.classCode ? getClass(me.classCode) : null;
+  mount($('#settings'), html`
+    <div class="dash-head">
+      <p class="kicker">Account settings</p>
+      <h1>Your account</h1>
+      <p class="dash-intro">Everything about your account in one place: your details, your role, the language of the site, and the options to download or delete what RepoLens keeps about you. All of it is stored only in this browser.</p>
+    </div>
+    <div class="dash-stack">
+      <section class="dash-section" id="info">
+        <h2>My information</h2>
+        <dl class="info-list">
+          <div><dt>Name</dt><dd>${me.name}</dd></div>
+          <div><dt>Email</dt><dd>${me.email}</dd></div>
+          <div><dt>Role</dt><dd>${ROLES[me.role].label}</dd></div>
+          <div><dt>Member since</dt><dd>${fmtDate(me.createdAt)}</dd></div>
+          ${me.role === 'student' ? html`<div><dt>Class</dt><dd>${cls ? `${cls.name} (code ${cls.code})` : 'Not in a class yet'}</dd></div>` : ''}
+        </dl>
+      </section>
+      <section class="dash-section" id="edit">
+        <h2>Change your details</h2>
+        <p class="dash-help">Changing your role changes which tools appear on your dashboard. Your saved repositories and progress are kept.</p>
+        <form id="profile" class="settings-form">
+          <div class="field"><label for="p-name">Name</label><input id="p-name" value="${me.name}"></div>
+          <div class="field"><label for="p-role">Role</label><select id="p-role">${Object.entries(ROLES).map(([k, r]) => html`<option value="${k}" ${k === me.role ? raw('selected') : ''}>${r.label}</option>`)}</select></div>
+          <button class="btn btn-primary" type="submit">Save changes</button>
+        </form>
+      </section>
+      <section class="dash-section" id="github-token">
+        <h2>GitHub token <span class="muted small">(optional)</span></h2>
+        <p class="dash-help">GitHub lets a website make 60 requests an hour without a token. RepoLens normally works through its own server and doesn’t need one. If you see a “limit reached” message, create a token with <strong>no permissions</strong> at github.com/settings/tokens and paste it here. It stays in this browser and is only sent to GitHub.</p>
+        <form id="token-form" class="tool-row dash-open">
+          <label class="sr-only" for="gh-token">GitHub token</label>
+          <input id="gh-token" type="password" autocomplete="off" placeholder="${getUserToken() ? 'A token is saved' : 'ghp_…'}">
+          <button class="btn btn-outline" type="submit">Save token</button>
+        </form>
+        ${getUserToken() ? html`<button class="link-btn small" type="button" id="clear-token">Remove the saved token</button>` : ''}
+      </section>
+      <section class="dash-section" id="data">
+        <h2>Your data</h2>
+        <p class="dash-help">Download a copy of everything RepoLens keeps about your account: your details (without the password), saved repositories, lesson progress and checklist.</p>
+        <button class="btn btn-outline" type="button" id="export">Download my data</button>
+        <button class="btn btn-outline" type="button" data-logout>Log out</button>
+      </section>
+      <section class="dash-section danger-zone" id="delete">
+        <h2>Delete account</h2>
+        <p class="dash-help">This removes your account and everything saved with it from this browser. It can’t be undone. Quiz results you already submitted stay with your teacher.</p>
+        <button class="btn btn-danger" type="button" id="delete-btn">Delete my account</button>
+      </section>
+    </div>`);
+  $('#profile').addEventListener('submit', (e) => { e.preventDefault(); updateProfile({ name: $('#p-name').value, role: $('#p-role').value }); toast('Changes saved'); setTimeout(() => location.reload(), 400); });
+  $('#token-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = $('#gh-token').value.trim();
+    if (!/^(gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}$/.test(t)) { toast('That does not look like a GitHub token', 'error'); return; }
+    setUserToken(t); toast('Token saved in this browser'); setTimeout(() => location.reload(), 400);
+  });
+  $('#clear-token')?.addEventListener('click', () => { setUserToken(''); location.reload(); });
+  $('#export').addEventListener('click', () => download('repolens-my-data.json', JSON.stringify({ account: currentUser(), data: userData() }, null, 2), 'application/json'));
+  $('#settings [data-logout]').addEventListener('click', () => { logOut(); location.href = 'index.html'; });
+  $('#delete-btn').addEventListener('click', () => { if (confirm('Delete your RepoLens account and everything saved with it? This cannot be undone.')) { deleteAccount(); location.href = 'index.html'; } });
+  if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();
 };
 
 // ===== Teacher Studio =====

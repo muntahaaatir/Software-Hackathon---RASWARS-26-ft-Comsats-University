@@ -833,6 +833,58 @@ function waitIndex(root, S, api, what) {
   S.kb.ensureIndex().then(() => api.rerender()).catch((err) => mount(root, html`<div class="error-card"><h2>Could not prepare ${what}</h2><p>${err.message}</p></div>`));
 }
 
+const KIND_HELP = {
+  'Front-end framework': 'builds what you see and click in the browser',
+  'Full-stack framework': 'builds both the pages you see and the server behind them',
+  'Back-end framework': 'runs on the server: it answers requests and talks to the database',
+  'Static site framework': 'turns files into a fast website',
+  Database: 'stores the project’s data so it is still there next time',
+  'Backend service': 'a ready-made online service for accounts, storage or data',
+  Styling: 'controls colours, spacing and layout',
+  'UI components': 'ready-made buttons, icons and other interface pieces',
+  Runtime: 'the program that runs the code, plus its package manager',
+  'HTTP client': 'lets the code send requests to other servers',
+  'Back-end middleware': 'a small add-on that checks or changes every request',
+  Configuration: 'loads settings and secrets from a file',
+  'Code quality': 'checks the code for mistakes and keeps the style consistent',
+  'Dev tool': 'helps while developing, for example by restarting the server on changes',
+  Routing: 'decides which page to show for each web address',
+  'Build tool': 'bundles the code so it loads fast in the browser',
+  Testing: 'runs automatic checks that the code still works',
+  Hardware: 'code or files for microcontrollers, circuits or 3D parts',
+  'Hardware library': 'Arduino code that talks to a sensor, motor or module',
+  Language: 'a programming language',
+  Hosting: 'puts the project online',
+  Deployment: 'packages the app so it runs the same everywhere',
+  Automation: 'runs checks automatically on every change',
+  'Mobile app': 'builds apps for phones',
+  'Desktop app': 'builds apps for computers',
+  Authentication: 'handles log in and passwords',
+  State: 'keeps track of data while the app is open',
+  'Data fetching': 'loads data from the server and keeps it up to date',
+  Validation: 'checks that data has the right shape',
+  Animation: 'adds motion to the interface',
+  Charts: 'draws charts and graphs',
+  'Data science': 'works with numbers and data tables',
+  'Machine learning': 'trains and runs AI models',
+  AI: 'connects to an AI model',
+  Monorepo: 'keeps several packages in one repository',
+  'Real-time': 'sends live updates between server and browser',
+};
+const DOC_WHY = {
+  readme: 'The README is the front page of a project. It is the first thing visitors read.',
+  'readme-length': 'A few sentences are not enough for a newcomer. A good README explains what, why and how.',
+  install: 'Without setup steps, nobody else can run the project, including you in a year.',
+  license: 'Without a licence, others are not legally allowed to reuse the code.',
+  gitignore: 'Stops big or secret files, like node_modules or passwords, from being uploaded.',
+  env: 'Tells others which secret settings they need, without sharing your real keys.',
+  contributing: 'Explains how other people can help, which makes open-source projects grow.',
+  changelog: 'Lets users see what changed between versions.',
+  docs: 'Longer guides that don’t fit in the README.',
+  tests: 'Automatic checks that prove the code works and keep it working after changes.',
+  ci: 'Runs the tests automatically every time someone pushes code.',
+};
+
 export function renderSnapshot(root, S, api) {
   const { kb } = S;
   if (!kb.profile) {
@@ -865,6 +917,7 @@ export function renderSnapshot(root, S, api) {
 
       <section class="panel panel-pad" id="snapshot">
         <h2>Repository snapshot</h2>
+        <p class="panel-help">The project in numbers. A <strong>commit</strong> is one saved change, a <strong>branch</strong> is a separate line of work, and a <strong>merge</strong> joins two branches.</p>
         <dl class="stat-grid">
           <div><dt>Files</dt><dd>${fmtNum(st.files)}</dd></div>
           <div><dt>Folders</dt><dd>${fmtNum(st.folders)}</dd></div>
@@ -886,9 +939,11 @@ export function renderSnapshot(root, S, api) {
 
       <section class="panel panel-pad" id="languages">
         <h2>Language mix</h2>
+        <p class="panel-help">Which programming languages the project is written in, by size. Click a language to list its files.</p>
         ${p.mix.languages.length ? html`
           <div class="langbar" role="img" aria-label="${p.mix.languages.map((l) => `${l.name} ${l.percent.toFixed(1)}%`).join(', ')}">${p.mix.languages.map((l, i) => html`<span style="width:${Math.max(0.6, l.percent)}%;background:${MIX_COLORS[i % MIX_COLORS.length]}" title="${l.name} ${l.percent.toFixed(1)}%"></span>`)}</div>
-          <ul class="lang-list">${p.mix.languages.slice(0, 8).map((l, i) => html`<li><i style="background:${MIX_COLORS[i % MIX_COLORS.length]}"></i><span>${l.name}</span><span class="muted">${l.percent.toFixed(1)}% · ${plural(l.files, 'file')}</span></li>`)}</ul>
+          <ul class="lang-list">${p.mix.languages.slice(0, 8).map((l, i) => html`<li><button type="button" data-lang="${l.name}"><i style="background:${MIX_COLORS[i % MIX_COLORS.length]}"></i><span>${l.name}</span><span class="muted">${l.percent.toFixed(1)}% · ${plural(l.files, 'file')}</span></button></li>`)}</ul>
+          <div id="lang-files"></div>
           ${p.mix.data.length ? html`<p class="small muted">Also: ${p.mix.data.map((d) => `${d.name} (${d.files})`).join(', ')}.</p>` : ''}`
           : html`<p class="muted">No source code files were found.</p>`}
         <p class="small muted">Measured by file size on <code>${r.defaultBranch}</code>, ignoring dependencies and build output.</p>
@@ -896,31 +951,36 @@ export function renderSnapshot(root, S, api) {
 
       <section class="panel panel-pad" id="stack">
         <h2>Tech stack</h2>
-        ${p.stack.length ? html`<dl class="stack-list">${[...groups].map(([kind, items]) => html`<div><dt>${kind}</dt><dd>${items.map((x) => html`<span class="chip" title="Found in ${x.evidence}">${x.name}</span>`)}</dd></div>`)}</dl>
-          <p class="small muted">Hover a name to see the file that proves it.</p>`
+        <p class="panel-help">The frameworks, libraries and tools this project uses. Click any name to learn what it does and see the file that proves it.</p>
+        ${p.stack.length ? html`<dl class="stack-list">${[...groups].map(([kind, items]) => html`<div><dt>${kind}</dt><dd>${items.map((x) => html`<button class="chip chip-btn" type="button" data-stack="${p.stack.indexOf(x)}">${x.name}</button>`)}</dd></div>`)}</dl>
+          <div class="stack-detail" id="stack-detail" aria-live="polite"></div>`
           : html`<p class="muted">No package lists or framework files were found, so the stack is unknown.</p>`}
       </section>
 
       <section class="panel panel-pad" id="docs-health">
         <h2>Docs health</h2>
+        <p class="panel-help">How well the project explains itself to a newcomer. Click any line to see why it matters.</p>
         <div class="health"><span class="health-score">${p.docs.score}</span><span><strong>${p.docs.grade}</strong><br><span class="small muted">out of 100, from ${p.docs.checks.length} checks</span></span></div>
         <div class="bar"><span style="width:${p.docs.score}%"></span></div>
-        <ul class="checks">${p.docs.checks.map((c) => html`<li class="${c.ok ? 'ok' : ''}">${c.label}${c.ok && c.evidence ? html` <span class="small muted">${c.evidence}</span>` : ''}${c.ok ? '' : html`<div class="small muted">${c.tip}</div>`}</li>`)}</ul>
+        <div class="doc-checks">${p.docs.checks.map((c) => html`<details class="doc-check ${c.ok ? 'ok' : 'missing'}"><summary><span class="doc-state">${c.ok ? 'Yes' : 'Missing'}</span>${c.label}</summary>
+          <p>${DOC_WHY[c.id]}${c.ok && c.evidence ? html` Found: <code>${c.evidence}</code>.` : html` <strong>How to fix:</strong> ${c.tip}`}</p></details>`)}</div>
       </section>
 
       <section class="panel panel-pad" id="entry-points">
         <h2>Entry points</h2>
-        <p class="small muted">Where the program most likely starts. Read these first.</p>
+        <p class="panel-help">The file where the program most likely starts running. Reading this first is the quickest way to understand how everything else is reached. Click a file to see its history.</p>
         ${p.entries.length ? html`<ul class="dep-list">${p.entries.map((e) => html`<li>${fileChip(e.path, e.path)}<span class="ev">${e.why}</span></li>`)}</ul>` : html`<p class="muted">No obvious start file was found.</p>`}
       </section>
 
       <section class="panel panel-pad" id="config">
         <h2>Configuration guide</h2>
+        <p class="panel-help">Settings files control how the project is installed, built and run. Here is what each one is for.</p>
         ${p.config.length ? html`<table class="table"><tbody>${p.config.map((c) => html`<tr><td>${fileChip(c.path, c.path)}</td><td class="small">${c.what}</td></tr>`)}</tbody></table>` : html`<p class="muted">No configuration files were found.</p>`}
       </section>
 
       <section class="panel panel-pad" id="pulse">
         <h2>Recent activity</h2>
+        <p class="panel-help">Whether people are still working on the project, and what they changed last.</p>
         <p><span class="status-dot ${pl.status}"></span><strong>${STATUS[pl.status]}</strong><br><span class="small muted">Last commit ${relTime(pl.lastCommitAt)}, on ${fmtDate(pl.lastCommitAt)}.</span></p>
         <p class="small">In the 30 days before that commit: ${plural(pl.commits, 'commit')} by ${pl.authors.join(', ') || 'nobody'}${pl.types.length ? html`, mostly ${pl.types.slice(0, 3).map((t) => TYPE_INFO[t.type].label.toLowerCase()).join(', ')}` : ''}.</p>
         ${pl.topFiles.length ? html`<p class="small">Most-edited files: ${pl.topFiles.map((t) => html`${fileChip(t.path)} `)}</p>` : ''}
@@ -929,6 +989,25 @@ export function renderSnapshot(root, S, api) {
       </section>
     </div>`);
 
+  root.addEventListener('click', (e) => {
+    const lang = e.target.closest('[data-lang]');
+    if (lang) {
+      const name = lang.dataset.lang;
+      const open = lang.getAttribute('aria-expanded') === 'true';
+      $$('[data-lang]', root).forEach((b) => b.setAttribute('aria-expanded', 'false'));
+      if (open) { mount($('#lang-files', root), ''); return; }
+      lang.setAttribute('aria-expanded', 'true');
+      const files = kb.snap.tree.filter((f) => !isIgnoredPath(f.path) && languageMix([f]).languages[0]?.name === name).slice(0, 40);
+      mount($('#lang-files', root), html`<div class="lang-files"><p class="small"><strong>${name}</strong> files${files.length === 40 ? ' (first 40)' : ''}:</p><p>${files.map((f) => html`${fileChip(f.path, f.path)} `)}</p></div>`);
+      return;
+    }
+    const st = e.target.closest('[data-stack]');
+    if (st) {
+      const x = p.stack[+st.dataset.stack];
+      $$('[data-stack]', root).forEach((b) => b.classList.toggle('on', b === st));
+      mount($('#stack-detail', root), html`<p><strong>${x.name}</strong> is a ${x.kind.toLowerCase()}${KIND_HELP[x.kind] ? `: it ${KIND_HELP[x.kind]}` : ''}.</p><p class="small">Found in ${fileChip(x.evidence, x.evidence)}</p>`);
+    }
+  });
   root.querySelector('[data-act="ask-overview"]').addEventListener('click', () => { S.chatContext = null; S.pendingQuestion = 'What is this repository about?'; api.goto('ask'); });
   root.querySelector('[data-tab-go]')?.addEventListener('click', (e) => api.goto(e.target.dataset.tabGo));
   root.querySelector('[data-act="ai-summary"]')?.addEventListener('click', async (e) => {
@@ -1225,15 +1304,24 @@ function renderFileStory(el, S, api) {
 
 // ===== explore =====
 const TABS = [
-  { id: 'overview', label: 'Snapshot', render: renderSnapshot },
-  { id: 'story', label: 'Story', render: renderStory },
-  { id: 'history', label: 'History', render: renderHistory },
-  { id: 'compare', label: 'Compare', render: renderCompare },
-  { id: 'files', label: 'Files', render: renderFilesTab },
-  { id: 'map', label: 'Dependency map', render: renderDeps },
-  { id: 'insights', label: 'Insights', render: renderInsights },
-  { id: 'guide', label: 'Reading plan', render: renderGuide },
-  { id: 'ask', label: 'Ask Iris', render: renderChat },
+  { id: 'overview', group: 'Understand it', label: 'Snapshot', hint: 'What the project is and what it’s built with', render: renderSnapshot,
+    intro: 'Start here. The Snapshot reads the project’s README and settings files and sums the project up: what it is for, which languages and tools it uses, which file the program starts from, and whether it explains how to set it up. Click any file name to see its history, or any tool name to learn what it is.' },
+  { id: 'guide', group: 'Understand it', label: 'Reading plan', hint: 'The order to read the files in', render: renderGuide,
+    intro: 'A step-by-step route through the project for a newcomer: which files to open first, which parts matter most and which commits are worth reading. Follow it from top to bottom.' },
+  { id: 'story', group: 'See how it grew', label: 'Story', hint: 'The history as short chapters', render: renderStory,
+    intro: 'The project’s history told as a story. It starts with the very first commit, then groups the work into chapters. Every commit is explained in one plain sentence. Use the Feature Finder on the right to find when something was first added.' },
+  { id: 'history', group: 'See how it grew', label: 'History', hint: 'Every commit, drawn as a map', render: renderHistory,
+    intro: 'Every commit drawn as a map. Each coloured line is a branch (a separate line of work), and lines join where work was merged. Click a commit to see who made it, when, which files changed and what it did. Use the filters to search by word, person, date, file or kind of change.' },
+  { id: 'compare', group: 'See how it grew', label: 'Compare', hint: 'Two branches or two versions side by side', render: renderCompare,
+    intro: 'Pick two branches, or two points in history, and see exactly what is different between them: which commits are only on one side and which files changed. Useful before you merge a branch.' },
+  { id: 'files', group: 'See how it grew', label: 'Files and Time Machine', hint: 'Browse folders, today or on any day', render: renderFilesTab,
+    intro: 'Browse the project’s folders and files. Pick a file to read its story: when it was created and every commit that changed it. Use the Time Machine at the top to see the project exactly as it was on any earlier day.' },
+  { id: 'map', group: 'See how it fits together', label: 'Dependency map', hint: 'Which part uses which', render: renderDeps,
+    intro: 'Big projects are split into parts (modules) that use each other. An arrow from A to B means A depends on B, so changing B could affect A. Click a module to see its files and what it is responsible for.' },
+  { id: 'insights', group: 'See how it fits together', label: 'Insights', hint: 'Busy files and who knows what', render: renderInsights,
+    intro: 'Patterns hidden in the history: the files that change most often (hotspots), files that are always changed together, and the people who know each part best.' },
+  { id: 'ask', group: 'Ask', label: 'Ask Iris', hint: 'Ask a question in your own words', render: renderChat,
+    intro: 'Iris is RepoLens’s assistant. Ask a question in your own words, such as “when was the login page added?” or “what does this folder do?”. Every answer links to the commits and files it is based on, and Iris tells you when the repository doesn’t contain the answer.' },
 ];
 
 /** All page state lives here. */
@@ -1344,7 +1432,7 @@ function renderEmpty() {
         <ul class="small">
           <li>Public GitHub repositories (private repositories are not supported yet).</li>
           <li>Up to 3,000 commits and 30 branches with the local Git engine; 300 commits per branch in GitHub mode.</li>
-          <li>Repositories up to 200 MB (the hackathon limit is 50 MB).</li>
+          <li>Repositories up to 200 MB.</li>
           <li>Imports in JavaScript/TypeScript, Python and Java, plus Go, C#, C/C++ (including Arduino .ino), PHP, Ruby, Rust, CSS and HTML. Other files appear by folder.</li>
         </ul>
       </div>
@@ -1410,10 +1498,16 @@ function renderShell() {
     </div>
     ${notes.length ? html`<div class="notice">${notes.join(' ')}</div>` : ''}
     <p class="small muted" id="bg-status" ${kb.indexed ? raw('hidden') : ''}>Indexing which files each commit changed… search by file and insights unlock when this finishes.</p>
-    <div class="tabs" role="tablist">
-      ${TABS.map((t) => html`<button class="tab" role="tab" type="button" id="tab-${t.id}" aria-controls="tab-panel" aria-selected="${S.tab === t.id}" data-tab="${t.id}">${t.label}</button>`)}
-    </div>
-    <div id="tab-panel" role="tabpanel" aria-labelledby="tab-${S.tab}"></div>`);
+    <div class="explore-layout">
+      <nav class="explore-nav" aria-label="RepoLens tools">
+        ${[...new Set(TABS.map((t) => t.group))].map((g) => html`<div class="nav-group"><p class="nav-group-title">${g}</p>
+          ${TABS.filter((t) => t.group === g).map((t) => html`<button class="nav-item" type="button" id="tab-${t.id}" aria-controls="tab-panel" aria-current="${S.tab === t.id ? 'page' : 'false'}" data-tab="${t.id}"><strong>${t.label}</strong><span>${t.hint}</span></button>`)}</div>`)}
+      </nav>
+      <div class="explore-main">
+        <div class="tab-intro" id="tab-intro"></div>
+        <div id="tab-panel" role="region" aria-labelledby="tab-${S.tab}"></div>
+      </div>
+    </div>`);
   view.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#save-repo').addEventListener('click', () => {
     if (!currentUser()) { location.href = `account.html?next=${encodeURIComponent(location.pathname + location.search)}`; return; }
@@ -1431,8 +1525,10 @@ function renderShell() {
 function renderTab() {
   const panel = $('#tab-panel');
   if (!panel) return;
-  view.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
+  view.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === S.tab ? 'page' : 'false'));
   const tab = TABS.find((t) => t.id === S.tab);
+  const intro = $('#tab-intro');
+  if (intro) mount(intro, html`<h2>${tab.label}</h2><p>${tab.intro}</p>`);
   try {
     tab.render(panel, S, api);
   } catch (err) {

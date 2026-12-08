@@ -78,7 +78,7 @@ const T = {
     '公開 GitHub リンクを貼り付けると、プロジェクトが何をするのか、どう作られたのか、各部分がどうつながり、どう変化してきたのかがわかります。すべての答えに、根拠となるコミットやファイルへのリンクが付きます。',
     'Füge einen öffentlichen GitHub-Link ein und sieh, was das Projekt macht, wie es gebaut wurde, wie seine Teile zusammenhängen und wie es sich verändert hat. Jede Antwort verlinkt den Commit oder die Datei, die sie belegt.'],
   'We check the link as you type.': ['ہم ٹائپ کرتے ہی لنک چیک کرتے ہیں۔', 'हम टाइप करते समय लिंक जाँचते हैं।', '输入时我们会检查链接。', '入力中にリンクを確認します。', 'Wir prüfen den Link beim Tippen.'],
-  'Try the hackathon repos:': ['ہیکاتھون ریپوز آزمائیں:', 'हैकाथॉन रिपो आज़माएँ:', '试试黑客松仓库：', 'ハッカソンのリポジトリを試す：', 'Probiere die Hackathon-Repos:'],
+  'Or try an example:': ['یا کوئی مثال آزمائیں:', 'या कोई उदाहरण आज़माएँ:', '或者试试示例：', 'または例を試す：', 'Oder probiere ein Beispiel:'],
   'Everything a repository can tell you': ['ایک ریپوزٹری آپ کو جو کچھ بتا سکتی ہے', 'एक रिपॉज़िटरी आपको जो कुछ बता सकती है', '仓库能告诉你的一切', 'リポジトリが教えてくれるすべて', 'Alles, was ein Repository dir verrät'],
   'Try it on the Book Store repo': ['بک اسٹور ریپو پر آزمائیں', 'बुक स्टोर रिपो पर आज़माएँ', '在 Book Store 仓库上试试', 'Book Store リポジトリで試す', 'Am Book-Store-Repo ausprobieren'],
   'Understand the project': ['پروجیکٹ کو سمجھیں', 'प्रोजेक्ट समझें', '了解项目', 'プロジェクトを理解する', 'Das Projekt verstehen'],
