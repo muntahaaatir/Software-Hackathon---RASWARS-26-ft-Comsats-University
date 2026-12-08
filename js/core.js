@@ -1,4 +1,6 @@
-/** Gitwise — shared browser code: helpers, settings, header/footer, accounts, URL check, GitHub data. */
+import { LANGUAGES, currentLang, setLang, startTranslation } from './i18n.js';
+
+/** RepoLens — shared browser code: helpers, settings, header/footer, accounts, URL check, GitHub data. */
 
 // ===== util =====
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -145,7 +147,7 @@ export function download(filename, text, type = 'text/plain') {
 }
 
 // ===== config =====
-export const APP_NAME = 'Gitwise';
+export const APP_NAME = 'RepoLens';
 
 /** Repositories provided by the RASathon organisers (shown as one-click examples). */
 export const SAMPLE_REPOS = [
@@ -157,16 +159,17 @@ export const SAMPLE_REPOS = [
 export const LINE_COLORS = ['var(--line-1)', 'var(--line-2)', 'var(--line-3)', 'var(--line-4)', 'var(--line-5)', 'var(--line-6)'];
 
 // ===== auth =====
-const USERS = 'gitwise_users';
-const SESSION = 'gitwise_session';
-const ATTEMPTS = 'gitwise_login_attempts';
+const USERS = 'repolens_users';
+const SESSION = 'repolens_session';
+const ATTEMPTS = 'repolens_login_attempts';
 const ITERATIONS = 210_000;
 
 export const ROLES = {
-  student: { label: 'Student', blurb: 'Learning Git for class or a first project' },
-  developer: { label: 'Developer', blurb: 'Joining a team or exploring open source' },
-  teacher: { label: 'Teacher', blurb: 'Teaching Git and reviewing student repositories' },
+  student: { label: 'Student', blurb: 'Learning Git in a class, with a class code from your teacher' },
+  maker: { label: 'Hobbyist / Professional', blurb: 'Building your own software or electronics projects' },
+  teacher: { label: 'Teacher', blurb: 'Teaching Git and tracking a class' },
 };
+const LEGACY_ROLE = { developer: 'maker' };
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const unb64 = (s) => Uint8Array.from(atob(s), (ch) => ch.charCodeAt(0));
@@ -201,18 +204,21 @@ export function passwordStrength(pw) {
 }
 
 /** @returns {Promise<{ok:true, user}|{ok:false, error:string, field?:string}>} */
-export async function signUp({ name, email, password, role }) {
+export async function signUp({ name, email, password, role, classCode = '' }) {
   name = String(name || '').trim();
   email = normEmail(email);
   if (name.length < 2) return { ok: false, field: 'name', error: 'Enter your name (at least 2 characters).' };
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return { ok: false, field: 'email', error: 'Enter a valid email address.' };
   if (String(password).length < 8) return { ok: false, field: 'password', error: 'Use at least 8 characters.' };
   if (passwordStrength(password).score < 2) return { ok: false, field: 'password', error: 'Add a number, a capital letter or a symbol to make it stronger.' };
-  if (!ROLES[role]) return { ok: false, field: 'role', error: 'Choose how you will use Gitwise.' };
+  if (!ROLES[role]) return { ok: false, field: 'role', error: 'Choose how you will use RepoLens.' };
+  const code = normCode(classCode);
+  if (role === 'student' && code && !getClass(code)) return { ok: false, field: 'classCode', error: 'No class has this code. Check it with your teacher, or leave it empty and join later.' };
   const all = users();
   if (all[email]) return { ok: false, field: 'email', error: 'An account with this email already exists. Log in instead.' };
   const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
-  all[email] = { name, email, role, salt, hash: await hashPassword(password, salt), iterations: ITERATIONS, createdAt: new Date().toISOString() };
+  all[email] = { name, email, role, salt, hash: await hashPassword(password, salt), iterations: ITERATIONS, createdAt: new Date().toISOString(),
+    ...(role === 'student' && code ? { classCode: code, joinedAt: new Date().toISOString() } : {}) };
   store.set(USERS, all);
   startSession(email, true);
   return { ok: true, user: publicUser(all[email]) };
@@ -249,7 +255,7 @@ export function logOut() {
   store.remove(SESSION);
 }
 
-const publicUser = (u) => ({ name: u.name, email: u.email, role: u.role, createdAt: u.createdAt });
+const publicUser = (u) => ({ name: u.name, email: u.email, role: LEGACY_ROLE[u.role] || u.role, createdAt: u.createdAt, classCode: u.classCode || null, joinedAt: u.joinedAt || null });
 
 /** The logged-in user, or null. */
 export function currentUser() {
@@ -266,6 +272,9 @@ export function updateProfile(changes) {
   const u = all[me.email];
   if (changes.name && changes.name.trim().length >= 2) u.name = changes.name.trim();
   if (changes.role && ROLES[changes.role]) u.role = changes.role;
+  if ('classCode' in changes) {
+    if (changes.classCode) { u.classCode = changes.classCode; u.joinedAt = new Date().toISOString(); } else { delete u.classCode; delete u.joinedAt; }
+  }
   store.set(USERS, all);
   return publicUser(u);
 }
@@ -273,12 +282,12 @@ export function updateProfile(changes) {
 /** Per-user saved data (saved repos, lesson progress, classes). */
 export function userData() {
   const me = currentUser();
-  return me ? store.get(`gitwise_data_${me.email}`, { savedRepos: [], progress: {}, classes: [] }) : null;
+  return me ? store.get(`repolens_data_${me.email}`, { savedRepos: [], progress: {}, classes: [] }) : null;
 }
 
 export function saveUserData(data) {
   const me = currentUser();
-  if (me) store.set(`gitwise_data_${me.email}`, data);
+  if (me) store.set(`repolens_data_${me.email}`, data);
 }
 
 export function deleteAccount() {
@@ -287,8 +296,107 @@ export function deleteAccount() {
   const all = users();
   delete all[me.email];
   store.set(USERS, all);
-  store.remove(`gitwise_data_${me.email}`);
+  store.remove(`repolens_data_${me.email}`);
   logOut();
+}
+
+// ===== classes =====
+// Teacher Studio data: classes with a join code, quizzes, and students' quiz attempts.
+// Prototype: kept in this browser's storage, like accounts. A shared database is the next step.
+const CLASSES = 'repolens_classes';
+const ATTEMPTS_KEY = 'repolens_quiz_attempts';
+const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+const classes = () => store.get(CLASSES, {});
+
+export function getClass(code) { return classes()[normCode(code)] || null; }
+
+export function teacherClasses() {
+  const me = currentUser();
+  return me ? Object.values(classes()).filter((c) => c.teacher === me.email).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) : [];
+}
+
+export function createClass({ name, subject = '' }) {
+  const me = currentUser();
+  if (!me || me.role !== 'teacher') return { ok: false, error: 'Only teacher accounts can create classes.' };
+  name = String(name || '').trim();
+  if (name.length < 2) return { ok: false, error: 'Give the class a name, for example “BSCS 3A – Git lab”.' };
+  const all = classes();
+  let code;
+  do code = Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => CODE_CHARS[b % CODE_CHARS.length]).join(''); while (all[code]);
+  all[code] = { code, name, subject: String(subject).trim(), teacher: me.email, teacherName: me.name, createdAt: new Date().toISOString(), week: 1, quizzes: [] };
+  store.set(CLASSES, all);
+  return { ok: true, cls: all[code] };
+}
+
+export function updateClass(code, changes) {
+  const all = classes();
+  const c = all[normCode(code)];
+  const me = currentUser();
+  if (!c || !me || c.teacher !== me.email) return null;
+  Object.assign(c, changes);
+  store.set(CLASSES, all);
+  return c;
+}
+
+export function deleteClass(code) {
+  const all = classes();
+  const me = currentUser();
+  if (!all[code] || all[code].teacher !== me?.email) return;
+  delete all[code];
+  store.set(CLASSES, all);
+  store.set(ATTEMPTS_KEY, store.get(ATTEMPTS_KEY, []).filter((a) => a.code !== code));
+}
+
+/** Students who joined with this code, with their lesson progress. */
+export function classRoster(code) {
+  return Object.values(users()).filter((u) => u.classCode === code && (LEGACY_ROLE[u.role] || u.role) === 'student').map((u) => ({
+    name: u.name, email: u.email, joinedAt: u.joinedAt, progress: store.get(`repolens_data_${u.email}`, {}).progress || {},
+  })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function removeStudent(code, email) {
+  const me = currentUser();
+  if (getClass(code)?.teacher !== me?.email) return;
+  const all = users();
+  if (all[email]?.classCode === code) { delete all[email].classCode; delete all[email].joinedAt; store.set(USERS, all); }
+}
+
+export function joinClass(code) {
+  const c = getClass(code);
+  if (!c) return { ok: false, error: 'No class has this code. Check it with your teacher.' };
+  updateProfile({ classCode: c.code });
+  return { ok: true, cls: c };
+}
+
+export function saveQuiz(code, quiz) {
+  const all = classes();
+  const c = all[code];
+  if (!c || c.teacher !== currentUser()?.email) return null;
+  const q = { id: quiz.id || `q${Date.now().toString(36)}`, title: quiz.title, questions: quiz.questions, due: quiz.due || null, createdAt: quiz.createdAt || new Date().toISOString() };
+  c.quizzes = [q, ...c.quizzes.filter((x) => x.id !== q.id)];
+  store.set(CLASSES, all);
+  return q;
+}
+
+export function deleteQuiz(code, id) {
+  const all = classes();
+  if (all[code]?.teacher !== currentUser()?.email) return;
+  all[code].quizzes = all[code].quizzes.filter((q) => q.id !== id);
+  store.set(CLASSES, all);
+  store.set(ATTEMPTS_KEY, store.get(ATTEMPTS_KEY, []).filter((a) => a.quizId !== id));
+}
+
+export function recordAttempt({ code, quizId, answers, score, total }) {
+  const me = currentUser();
+  if (!me) return;
+  const list = store.get(ATTEMPTS_KEY, []);
+  list.push({ code, quizId, email: me.email, name: me.name, answers, score, total, at: new Date().toISOString() });
+  store.set(ATTEMPTS_KEY, list.slice(-5000));
+}
+
+export function quizAttempts({ code, quizId, email } = {}) {
+  return store.get(ATTEMPTS_KEY, []).filter((a) => (!code || a.code === code) && (!quizId || a.quizId === quizId) && (!email || a.email === email));
 }
 
 // ===== url =====
@@ -361,7 +469,7 @@ export function parseRepoUrl(input) {
     fullName: `${owner}/${repo}`,
     url: `https://github.com/${owner}/${repo}`,
   };
-  if (extra.length) result.note = 'The link points inside the repository — Gitwise will analyse the whole repository.';
+  if (extra.length) result.note = 'The link points inside the repository — RepoLens will analyse the whole repository.';
   return result;
 }
 
@@ -373,7 +481,7 @@ export class RepoLoadError extends Error {
   }
 }
 
-const TOKEN_KEY = 'gitwise_github_token';
+const TOKEN_KEY = 'repolens_github_token';
 export const getUserToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch { return ''; } };
 export const setUserToken = (t) => { try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ } };
 
@@ -433,7 +541,7 @@ export class GitClient {
         ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
         : { headers: { Accept: 'application/json' } });
     } catch {
-      throw new RepoLoadError('network', 'Could not reach the Gitwise server. Is it still running?');
+      throw new RepoLoadError('network', 'Could not reach the RepoLens server. Is it still running?');
     }
     const data = await readJson(res);
     if (!res.ok) throw new RepoLoadError(data?.error || 'server', data?.message || `Server error (${res.status}).`);
@@ -444,6 +552,7 @@ export class GitClient {
   async commitDetail(sha) { return { ...(await this.call({ action: 'diff', sha })), patchesIncluded: true }; }
   compare(base, head) { return this.call({ action: 'compare', base, head }); }
   async sources(paths) { return this.call({ action: 'sources' }, { paths }); }
+  treeAt(sha) { return this.call({ action: 'tree', sha }); }
 }
 
 // ---------------------------------------------------------------------------
@@ -493,7 +602,7 @@ export class GitHubApiClient {
     if (res.status === 409) throw new RepoLoadError('empty', 'This repository is empty — it has no commits yet.');
     if ((res.status === 403 || res.status === 429) && (this.rate.remaining === 0 || /rate limit/i.test(data?.message || ''))) {
       const when = this.rate.reset ? new Date(this.rate.reset).toLocaleTimeString() : 'later';
-      throw new RepoLoadError('rate-limit', `GitHub's hourly request limit was reached (resets at ${when}). Add a GitHub token in Settings, or run Gitwise with its local server.`);
+      throw new RepoLoadError('rate-limit', `GitHub's hourly request limit was reached (resets at ${when}). Add a GitHub token in Settings, or run RepoLens with its local server.`);
     }
     throw new RepoLoadError('github', data?.message || `GitHub returned an error (${res.status}).`);
   }
@@ -513,7 +622,7 @@ export class GitHubApiClient {
     const { data: meta } = await this.gh(this.base());
     this.defaultRef = meta.default_branch;
     const notes = [];
-    if (meta.size > 1024 * 1024) throw new RepoLoadError('too-large', `This repository is about ${Math.round(meta.size / 1024)} MB. Gitwise analyses repositories up to 1 GB in GitHub mode.`);
+    if (meta.size > 1024 * 1024) throw new RepoLoadError('too-large', `This repository is about ${Math.round(meta.size / 1024)} MB. RepoLens analyses repositories up to 1 GB in GitHub mode.`);
     if (meta.size > 50 * 1024) notes.push(`This repository is ${Math.round(meta.size / 1024)} MB — larger than the 50 MB evaluation limit, so loading may be slow.`);
 
     onProgress('Reading branches');
@@ -592,6 +701,11 @@ export class GitHubApiClient {
     return { base, head, commits: (data.commits || []).map((x) => x.sha), files: normalizeFiles(data.files).map(({ patch, ...rest }) => rest) };
   }
 
+  async treeAt(sha) {
+    const { data } = await this.gh(`${this.base()}/git/trees/${sha}?recursive=1`);
+    return { sha, tree: data.tree.filter((t) => t.type === 'blob').map((t) => ({ path: t.path, size: t.size || 0 })), truncated: !!data.truncated };
+  }
+
   async sources(paths, onProgress) {
     const files = {};
     const skipped = [];
@@ -642,70 +756,151 @@ export async function checkRepoExists(owner, repo) {
 }
 
 // ===== layout =====
-export const LOGO = `<svg class="logo-mark" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 4v24" stroke="var(--line-1)" stroke-width="3.5" stroke-linecap="round"/><path d="M7 20c0-6 4-8 10-8h8" stroke="var(--line-2)" stroke-width="3.5" fill="none" stroke-linecap="round"/><circle cx="7" cy="20" r="4.2" fill="var(--paper)" stroke="var(--ink)" stroke-width="2.4"/><circle cx="25" cy="12" r="4.2" fill="var(--paper)" stroke="var(--ink)" stroke-width="2.4"/></svg>`;
+
+const SAMPLE = 'explore.html?repo=JosephDoUrden%2FBook-Store-Project';
+
+/** Every RepoLens feature, grouped by the question it answers (landing page catalogue and footers). */
+export const FEATURES = [
+  { group: 'Understand the project', items: [
+    ['Repo Snapshot', 'overview', 'Files, folders, commits, branches and contributors at a glance.'],
+    ['Purpose Finder', 'overview', 'What the project does, from its README, description and code.'],
+    ['Stack Detector', 'overview', 'Languages, frameworks and libraries, each with the file that proves it.'],
+    ['Language Mix', 'overview', 'Share of each programming language, as a chart.'],
+    ['Entry Points', 'overview', 'Where the program starts, so you know what to read first.'],
+    ['Config Guide', 'overview', 'Important settings files explained in one line each.'],
+    ['Docs Health', 'overview', 'Whether the README, licence, setup steps and tests exist.'],
+  ] },
+  { group: 'Trace how it evolved', items: [
+    ['Project Story', 'story', 'The history as chapters: how it began, what came next, what changed last.'],
+    ['Feature Finder', 'story', 'Ask when something was added and get the earliest commit.'],
+    ['Recent Activity', 'overview', 'Whether the project is active, and what changed recently.'],
+    ['Change Size', 'history', 'Spot the large and small changes in the history.'],
+    ['Bug-fix Tracker', 'story', 'Every commit that fixed a bug, in one list.'],
+  ] },
+  { group: 'Read every commit', items: [
+    ['Commit Graph', 'history', 'Every branch and merge, drawn from real Git data.'],
+    ['Commit Explainer', 'history', 'Author, date, message, changed files and a plain-English explanation.'],
+    ['Search and Filters', 'history', 'By keyword, contributor, date range, file, kind and size.'],
+    ['Compare', 'compare', 'Any two commits or two branches, side by side.'],
+    ['File Story', 'files', 'Every commit that changed one file, with who and when.'],
+    ['Time Machine', 'files', 'Browse the project’s folders as they were at any commit.'],
+  ] },
+  { group: 'See how it connects', items: [
+    ['Dependency Map', 'map', 'Which file and module depends on which, plus front-end to back-end calls.'],
+    ['Hotspots and Related Changes', 'insights', 'Files changed most, and files that always change together.'],
+    ['Code Owners', 'insights', 'Who knows each part of the code best.'],
+    ['Reading Plan', 'guide', 'A step-by-step order to read an unfamiliar project.'],
+    ['Ask Iris', 'ask', 'Our assistant answers questions about the repo, with the proof linked.'],
+  ] },
+];
+export const featureHref = (tab) => `${SAMPLE}#${tab}`;
 
 const NAV = [
   { href: 'explore.html', label: 'Explore a repo' },
+  { href: 'index.html#features', label: 'Features' },
   { href: 'learn.html', label: 'Git Academy' },
-  { href: 'classroom.html', label: 'For teachers' },
+  { href: 'classroom.html', label: 'Teacher Studio' },
+  { href: 'index.html#why', label: 'Why GitHub' },
   { href: 'index.html#pricing', label: 'Pricing' },
+  { href: 'info.html#about', label: 'About us' },
+];
+
+const FOOTER_BAND = [
+  ['Repo Snapshot', featureHref('overview')], ['Project Story', featureHref('story')], ['Feature Finder', featureHref('story')],
+  ['Compare branches', featureHref('compare')], ['Time Machine', featureHref('files')], ['Dependency Map', featureHref('map')],
+  ['Ask Iris', featureHref('ask')], ['Teacher Studio', 'classroom.html'], ['Git Academy', 'learn.html'],
+];
+
+const FOOTER = [
+  { title: 'Explore', links: [
+    ['explore.html', 'Explore a repository'], [featureHref('overview'), 'Snapshot'], [featureHref('story'), 'Story'], [featureHref('history'), 'Commit history'],
+    [featureHref('compare'), 'Compare'], [featureHref('files'), 'Files and Time Machine'], [featureHref('map'), 'Dependency map'], [featureHref('insights'), 'Insights'], [featureHref('ask'), 'Ask Iris'] ] },
+  { title: 'Learn', links: [
+    ['learn.html', 'Git Academy'], ['learn.html#explainer', 'Command explainer'], ['learn.html#coach', 'Commit message coach'],
+    ['learn.html#fixes', 'Undo a mistake'], ['learn.html#cheatsheet', 'Cheat sheet'], ['learn.html#glossary', 'Glossary'], ['index.html#why', 'Why GitHub'] ] },
+  { title: 'Teach', links: [
+    ['classroom.html#classes', 'Teacher Studio'], ['classroom.html#roadmap', 'Course roadmap'], ['classroom.html#quizzes', 'Quiz maker'],
+    ['classroom.html#tracker', 'Quiz tracker'], ['classroom.html#checker', 'Assignment checker'], ['classroom.html#kit', 'Lab activities'] ] },
+  { title: 'Account', links: [
+    ['account.html?mode=signup', 'Create account'], ['account.html?mode=login', 'Log in'], ['account.html', 'Your dashboard'],
+    ['index.html#join', 'Roles'], ['index.html#pricing', 'Pricing'] ] },
+  { title: 'RepoLens', links: [
+    ['info.html#about', 'About Team Scubatronics'], ['info.html#privacy', 'Privacy policy'], ['info.html#cookies', 'Cookies and data storage'],
+    ['info.html#terms', 'Terms of use'], ['index.html#ai', 'How we use AI'] ] },
 ];
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  store.set('gitwise_theme', theme);
+  store.set('repolens_theme', theme);
 }
 
+const langSelect = (id) => html`<label class="sr-only" for="${id}">Language</label><select class="lang-select" id="${id}" translate="no">${LANGUAGES.map((l) => html`<option value="${l.code}" ${l.code === currentLang() ? raw('selected') : ''}>${l.name}</option>`)}</select>`;
+
 export function initLayout() {
-  const saved = store.get('gitwise_theme');
+  const saved = store.get('repolens_theme');
   applyTheme(saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
 
-  const page = location.pathname.split('/').pop() || 'index.html';
+  const page = location.pathname.split('/').pop().replace('.html', '') || 'index';
+  const current = (href) => {
+    const [file, hash] = href.split('#');
+    if (file.replace('.html', '') !== page) return false;
+    return hash ? location.hash === `#${hash}` : !(page === 'index' && location.hash);
+  };
   const user = currentUser();
   mount($('#site-header'), html`
     <a class="skip-link" href="#main">Skip to content</a>
     <nav class="site-nav" aria-label="Main">
-      <a class="brand" href="index.html">${{ __html: LOGO }}<span>Gitwise</span></a>
+      <a class="brand" href="index.html" translate="no">RepoLens</a>
       <button class="nav-toggle btn btn-small btn-quiet" type="button" aria-expanded="false" aria-controls="nav-links">Menu</button>
       <div class="nav-links" id="nav-links">
-        ${NAV.map((n) => html`<a href="${n.href}" ${page === n.href || page === n.href.replace('.html', '') ? { __html: 'aria-current="page"' } : ''}>${n.label}</a>`)}
+        <div class="nav-tabs">
+          ${NAV.map((n) => html`<a href="${n.href}" ${current(n.href) ? raw('aria-current="page"') : ''}>${n.label}</a>`)}
+        </div>
         <span class="nav-spacer"></span>
+        ${langSelect('lang-top')}
         <button class="icon-btn theme-btn" type="button" aria-label="Switch light/dark theme" title="Switch theme">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>
         </button>
         ${user
-          ? html`<a class="nav-user" href="account.html" title="Your account"><span class="avatar">${user.name.slice(0, 1).toUpperCase()}</span><span>${user.name.split(' ')[0]}</span><span class="role-tag">${ROLES[user.role]?.label}</span></a>
-                 <button class="btn btn-quiet" type="button" data-logout>Log out</button>`
-          : html`<a class="btn btn-quiet" href="account.html">Log in</a><a class="btn btn-primary" href="account.html?mode=signup">Create account</a>`}
+          ? html`<a class="nav-user" href="account.html" title="Your dashboard"><span class="avatar" translate="no">${user.name.slice(0, 1).toUpperCase()}</span><span translate="no">${user.name.split(' ')[0]}</span></a>
+                 <button class="btn btn-quiet btn-small" type="button" data-logout>Log out</button>`
+          : html`<a class="btn btn-quiet btn-small" href="account.html?mode=login">Log in</a><a class="btn btn-primary btn-small" href="account.html?mode=signup">Sign up</a>`}
       </div>
     </nav>`);
 
   mount($('#site-footer'), html`
+    <div class="footer-band">
+      <div class="footer-band-inner">
+        <span class="band-title">Popular tools</span>
+        <nav aria-label="Popular tools">${FOOTER_BAND.map(([label, href]) => html`<a href="${href}">${label}</a>`)}</nav>
+      </div>
+    </div>
     <div class="footer-inner">
       <div class="footer-brand">
-        <a class="brand" href="index.html">${{ __html: LOGO }}<span>Gitwise</span></a>
-        <p>Read any GitHub repository like a map. Built for new developers, students and the teachers who guide them.</p>
+        <a class="brand" href="index.html" translate="no">RepoLens</a>
+        <p>Bring any GitHub repository into focus: what it does, how it was built, how it connects and how it changed. For students, teachers, hobbyists and professionals.</p>
+        ${langSelect('lang-foot')}
       </div>
       <div class="footer-cols">
-        <div><h4>Product</h4><a href="explore.html">Explore a repo</a><a href="explore.html#history">Commit graph</a><a href="explore.html#map">Dependency map</a><a href="explore.html#ask">Ask the repo</a></div>
-        <div><h4>Learn</h4><a href="learn.html">Git Academy</a><a href="learn.html#fixes">Undo a mistake</a><a href="learn.html#cheatsheet">Cheat sheet</a><a href="learn.html#glossary">Glossary</a></div>
-        <div><h4>Educators</h4><a href="classroom.html">Classroom tools</a><a href="classroom.html#checker">Assignment checker</a><a href="index.html#pricing">Classroom plan</a></div>
-        <div><h4>Company</h4><a href="index.html#story">Our story</a><a href="index.html#ai">How we use AI</a><a href="account.html">Your account</a></div>
+        ${FOOTER.map((col) => html`<div><h4>${col.title}</h4>${col.links.map(([href, label]) => html`<a href="${href}">${label}</a>`)}</div>`)}
       </div>
     </div>
     <div class="footer-base">
-      <p>© ${new Date().getFullYear()} Gitwise. Made for RASathon 1.0 at Raswars ’26, COMSATS University.</p>
-      <p>Repository data comes from GitHub. Gitwise is not affiliated with GitHub.</p>
+      <p>© ${new Date().getFullYear()} RepoLens, by Team Scubatronics, Lahore. Built for RASathon 1.0 at Raswars ’26, COMSATS University.</p>
+      <p>Repository data comes from GitHub. RepoLens is not affiliated with GitHub.</p>
     </div>`);
 
   $('.theme-btn')?.addEventListener('click', () => applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
   $('[data-logout]')?.addEventListener('click', () => { logOut(); location.href = 'index.html'; });
+  $$('.lang-select').forEach((sel) => sel.addEventListener('change', (e) => { setLang(e.target.value); $$('.lang-select').forEach((x) => { x.value = e.target.value; }); }));
   const toggle = $('.nav-toggle');
   toggle?.addEventListener('click', () => {
     const open = toggle.getAttribute('aria-expanded') !== 'true';
     toggle.setAttribute('aria-expanded', String(open));
     $('#nav-links').classList.toggle('open', open);
   });
+  addEventListener('hashchange', () => $$('.nav-tabs a').forEach((a) => (current(a.getAttribute('href')) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'))));
+  startTranslation();
 }
 
 // Draw the header/footer on every page (skipped when tests run in Node).

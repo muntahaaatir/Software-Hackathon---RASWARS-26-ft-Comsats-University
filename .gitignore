@@ -14,3 +14,11 @@ Thumbs.db
 .vscode/*
 !.vscode/extensions.json
 *.log
+
+# Python CLI: keys, cloned repos and caches never go to GitHub
+keys.env
+cli/repo_workspaces/
+repo_workspaces/
+__pycache__/
+*.pyc
+.pytest_cache/

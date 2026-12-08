@@ -1,8 +1,8 @@
 {
-  "name": "gitwise",
+  "name": "repolens",
   "version": "1.0.0",
   "private": true,
-  "description": "Gitwise \u2014 understand any GitHub repository: commit graph, plain-English changes, dependency map and an evidence-based chatbot. Built for RASathon 1.0.",
+  "description": "RepoLens \u2014 understand any GitHub repository: commit graph, plain-English changes, dependency map and an evidence-based chatbot. Built for RASathon 1.0.",
   "type": "module",
   "scripts": {
     "start": "node server.js",

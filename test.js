@@ -1,4 +1,4 @@
-/** Gitwise unit tests — run with: npm test (Node 22+). */
+/** RepoLens unit tests — run with: npm test (Node 22+). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRepoUrl } from './js/core.js';
@@ -205,3 +205,110 @@ test('grading flags last-minute single-person work', () => {
   assert.equal(g.has.readme, false);
 });
 }
+
+// ----- repo profile (Snapshot, Story, Feature Finder, File Story) -----
+{
+const P = await import('./js/analysis.js');
+const tree = [
+  { path: 'README.md', size: 900 }, { path: '.gitignore', size: 20 }, { path: 'package.json', size: 300 },
+  { path: 'server.js', size: 4000 }, { path: 'public/index.html', size: 1000 }, { path: 'public/style.css', size: 1000 },
+  { path: 'robot/robot.ino', size: 2000 }, { path: 'node_modules/x/index.js', size: 99999 },
+];
+const contents = {
+  'README.md': '# Line bot\n\n![badge](x.svg)\n\nA line follower robot with a small Express dashboard that shows sensor readings live.\n\n## Getting started\n\nnpm install',
+  'package.json': JSON.stringify({ main: 'server.js', scripts: { start: 'node server.js' }, dependencies: { express: '^4' } }),
+  'robot/robot.ino': '#include <Servo.h>\n#include "NewPing.h"\nvoid setup(){}\nvoid loop(){}',
+};
+const day = (d) => `2026-01-${String(d).padStart(2, '0')}T10:00:00Z`;
+const mk = (sha, parents, d, message, author = 'Ayesha') => ({ sha, parents, authorDate: day(d), committerDate: day(d), message, author: { name: author, email: `${author}@x` } });
+const commits = [
+  mk('c5', ['c4'], 20, 'fix: sensor reads zero', 'Bilal'),
+  mk('c4', ['c3'], 12, 'Add delete button for readings'),
+  mk('c3', ['c2'], 11, 'Rename app.js to server.js'),
+  mk('c2', ['c1'], 2, 'feat: add dashboard'),
+  mk('c1', [], 1, 'Initial commit'),
+];
+const files = {
+  c1: [{ path: 'app.js', status: 'added', additions: 20, deletions: 0 }, { path: 'README.md', status: 'added', additions: 5, deletions: 0 }],
+  c2: [{ path: 'public/index.html', status: 'added', additions: 40, deletions: 0 }, { path: 'app.js', status: 'modified', additions: 4, deletions: 1 }],
+  c3: [{ path: 'server.js', oldPath: 'app.js', status: 'renamed', additions: 0, deletions: 0 }],
+  c4: [{ path: 'server.js', status: 'modified', additions: 30, deletions: 2 }],
+  c5: [{ path: 'robot/robot.ino', status: 'added', additions: 3, deletions: 1 }],
+};
+const order = P.topoSort(commits);
+
+test('Snapshot counts files, folders and contributors', () => {
+  const s = P.repoStats({ tree, branches: [{}], tags: [] }, order);
+  assert.equal(s.files, 8);
+  assert.equal(s.contributors, 2);
+  assert.ok(s.folders >= 3);
+});
+
+test('Stack Detector finds frameworks and Arduino libraries with evidence', () => {
+  const names = P.detectStack(tree, contents).map((x) => x.name);
+  for (const n of ['Express', 'Arduino', 'Servo', 'NewPing (ultrasonic)']) assert.ok(names.includes(n), n);
+  assert.ok(!names.some((n) => /node_modules/.test(n)));
+});
+
+test('Language Mix ignores node_modules and adds up to 100%', () => {
+  const mix = P.languageMix(tree).languages;
+  assert.ok(Math.abs(mix.reduce((s, l) => s + l.percent, 0) - 100) < 0.01);
+  assert.equal(mix[0].name, 'JavaScript');
+  assert.ok(mix.some((l) => l.name === 'Arduino'));
+});
+
+test('Docs Health, Entry Points and Purpose Finder read the real files', () => {
+  const d = P.docsHealth(tree, contents);
+  assert.equal(d.checks.find((c) => c.id === 'readme').ok, true);
+  assert.equal(d.checks.find((c) => c.id === 'install').ok, true);
+  assert.equal(d.checks.find((c) => c.id === 'license').ok, false);
+  const e = P.entryPoints(tree, contents);
+  assert.equal(e[0].path, 'server.js');
+  const p = P.purposeOf({ repo: {}, tree, contents, stack: P.detectStack(tree, contents) });
+  assert.match(p.kind, /electronics/);
+  assert.match(p.readmeIntro, /line follower robot/);
+});
+
+test('Project Story starts with the first commit and lists the latest first', () => {
+  const st = P.projectStory(order, files);
+  assert.equal(st.origins.commit.sha, 'c1');
+  assert.equal(st.latest[0].sha, 'c5');
+  assert.equal(st.chapters.reduce((n, c) => n + c.commits.length, 0), 5);
+});
+
+test('Feature Finder returns the earliest relevant commit', () => {
+  assert.equal(P.findFeature('When was the delete feature added?', order, files).earliest.commit.sha, 'c4');
+  assert.equal(P.findFeature('dashboard', order, files).earliest.commit.sha, 'c2');
+  assert.equal(P.findFeature('when was it added', order, files).earliest, null);
+});
+
+test('File Story follows renames back to the original file', () => {
+  const fs = P.fileStory('server.js', order, files);
+  assert.deepEqual(fs.touched.map((t) => t.commit.sha), ['c1', 'c2', 'c3', 'c4']);
+  assert.equal(fs.created.commit.sha, 'c1');
+  assert.ok(fs.names.includes('app.js'));
+});
+
+test('Change Size labels and Compare Branches', () => {
+  assert.equal(P.changeSize(files.c2).label, 'small');
+  assert.equal(P.changeSize([{ additions: 900, deletions: 100 }]).label, 'large');
+  const { bySha } = P.indexCommits(order);
+  const cb = P.compareBranches(bySha, order, 'c5', 'c3');
+  assert.deepEqual(cb.onlyA.map((c) => c.sha), ['c5', 'c4']);
+  assert.equal(cb.bContainsA, false);
+  assert.equal(cb.aContainsB, true);
+});
+
+test('File tree nests folders and counts files', () => {
+  const root = P.buildFileTree(tree);
+  assert.equal(root.count, 8);
+  assert.equal(root.dirs.get('public').files.length, 2);
+});
+}
+
+test('every interface string has all five translations', async () => {
+  const { coverage } = await import('./js/i18n.js');
+  const c = coverage();
+  const counts = Object.values(c);
+  assert.ok(counts.every((n) => n === counts[0] && n > 100), JSON.stringify(c));
+});

@@ -1,6 +1,6 @@
-/** Gitwise — Explore page: History, Dependency map, Ask the repo, Insights, Start here. */
-import { esc, raw, html, $, $$, mount, shortSha, plural, fmtNum, fmtDate, relTime, debounce, store, toast, copyText, renderRich, download, APP_NAME, SAMPLE_REPOS, LINE_COLORS, ROLES, passwordStrength, signUp, logIn, logOut, currentUser, updateProfile, userData, saveUserData, deleteAccount, parseRepoUrl, RepoLoadError, getUserToken, setUserToken, serverHealth, GitClient, GitHubApiClient, createClient, checkRepoExists, LOGO, initLayout } from './core.js';
-import { indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, buildKnowledge } from './analysis.js';
+/** RepoLens — Explore page: Snapshot, Story, History, Compare, Files (Time Machine), Dependency map, Insights, Reading plan, Ask Iris. */
+import { esc, raw, html, $, $$, mount, shortSha, plural, fmtNum, fmtDate, relTime, debounce, store, toast, copyText, renderRich, download, APP_NAME, SAMPLE_REPOS, LINE_COLORS, ROLES, passwordStrength, signUp, logIn, logOut, currentUser, updateProfile, userData, saveUserData, deleteAccount, parseRepoUrl, RepoLoadError, getUserToken, setUserToken, serverHealth, GitClient, GitHubApiClient, createClient, checkRepoExists, initLayout } from './core.js';
+import { indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, buildKnowledge, repoStats, languageMix, detectStack, configFiles, docsHealth, entryPoints, purposeOf, changeSize, commitOneLiner, projectStory, pulse, findFeature, fileStory, buildFileTree, compareBranches } from './analysis.js';
 
 // ===== ai =====
 /**
@@ -46,13 +46,21 @@ function matcher(f, kb) {
   const from = f.from ? Date.parse(f.from) : null;
   const to = f.to ? Date.parse(f.to) + 86_400_000 : null;
   const file = f.file.trim().toLowerCase();
-  if (!q && !f.author && !from && !to && !file) return null;
+  if (!q && !f.author && !from && !to && !file && !f.type && !f.size) return null;
+  const words = q.split(/\s+/).filter(Boolean);
   return (c) => {
+    if (f.type && classifyMessage(c.message, c.parents.length).type !== f.type) return false;
+    if (f.size) {
+      const files = kb.commitFiles[c.sha];
+      if (!files) return false;
+      const lines = changeSize(files).lines;
+      if (f.size === 'small' ? lines > 60 : lines <= 300) return false;
+    }
     if (f.author && c.author.name !== f.author) return false;
     const t = Date.parse(c.authorDate);
     if (from && t < from) return false;
     if (to && t >= to) return false;
-    if (q && !(c.message.toLowerCase().includes(q) || c.sha.startsWith(q))) return false;
+    if (q && !(c.sha.startsWith(q) || words.every((w) => c.message.toLowerCase().includes(w)))) return false;
     if (file && !(kb.commitFiles[c.sha] || []).some((x) => x.path.toLowerCase().includes(file) || (x.oldPath || '').toLowerCase().includes(file))) return false;
     return true;
   };
@@ -80,9 +88,11 @@ export function renderHistory(root, S, api) {
   const filterUi = html`
     <form class="filters" id="filters" aria-label="Filter commits">
       <div><label for="f-branch">Branch</label><select id="f-branch" name="branch"><option value="">All branches (${kb.snap.branches.length})</option>${kb.snap.branches.map((b) => html`<option value="${b.name}" ${b.name === f.branch ? raw('selected') : ''}>${b.name}${b.isDefault ? ' (default)' : ''}</option>`)}</select></div>
-      <div><label for="f-author">Author</label><select id="f-author" name="author"><option value="">Anyone</option>${authors.map((a) => html`<option ${a === f.author ? raw('selected') : ''}>${a}</option>`)}</select></div>
-      <div><label for="f-q">Message or SHA</label><input id="f-q" name="q" value="${f.q}" placeholder="e.g. login"></div>
-      <div><label for="f-file">File path</label><input id="f-file" name="file" value="${f.file}" placeholder="e.g. Home.jsx" ${kb.indexed ? '' : raw('disabled title="Indexing files…"')}></div>
+      <div><label for="f-author">Contributor</label><select id="f-author" name="author"><option value="">Anyone</option>${authors.map((a) => html`<option ${a === f.author ? raw('selected') : ''}>${a}</option>`)}</select></div>
+      <div><label for="f-q">Search commits</label><input id="f-q" name="q" value="${f.q}" placeholder="Keywords or SHA, e.g. login"></div>
+      <div><label for="f-type">Kind of change</label><select id="f-type" name="type"><option value="">All kinds</option>${['fix', 'feat', 'docs', 'style', 'refactor', 'test', 'build', 'merge', 'init', 'chore', 'revert'].map((t) => html`<option value="${t}" ${t === f.type ? raw('selected') : ''}>${TYPE_INFO[t].label}${t === 'fix' ? 'es' : t === 'feat' ? 's' : ''}</option>`)}</select></div>
+      <div><label for="f-size">Change size</label><select id="f-size" name="size" ${kb.indexed ? '' : raw('disabled title="Indexing files…"')}><option value="">Any size</option><option value="small" ${f.size === 'small' ? raw('selected') : ''}>Small (60 lines or fewer)</option><option value="large" ${f.size === 'large' ? raw('selected') : ''}>Large (over 300 lines)</option></select></div>
+      <div><label for="f-file">Changed file</label><input id="f-file" name="file" value="${f.file}" placeholder="e.g. Home.jsx" ${kb.indexed ? '' : raw('disabled title="Indexing files…"')}></div>
       <div><label for="f-from">From</label><input id="f-from" name="from" type="date" value="${f.from}"></div>
       <div><label for="f-to">To</label><input id="f-to" name="to" type="date" value="${f.to}"></div>
     </form>`;
@@ -114,6 +124,7 @@ export function renderHistory(root, S, api) {
       ${labels.map((l) => html`<span class="ref-pill ${l.tag ? 'tag' : ''}" style="--c:${color(n.lane)}">${l.tag ? '🏷 ' : ''}${l.name}</span>`)}
       <span class="type-pill ${cls.type === 'merge' ? 'merge' : ''}">${TYPE_INFO[cls.type].label}</span>
       <span class="msg" title="${c.message}">${cleanSubject(c.message, c.parents.length)}</span>
+      ${kb.commitFiles[c.sha] && changeSize(kb.commitFiles[c.sha]).lines > 300 && c.parents.length < 2 ? html`<span class="size-pill">large</span>` : ''}
       <span class="meta">${c.author.name}, ${relTime(c.authorDate)}</span>
       <span class="sha">${shortSha(c.sha)}</span>
     </div>`.__html;
@@ -152,7 +163,7 @@ export function renderHistory(root, S, api) {
     t = setTimeout(() => { S.filters[e.target.name] = e.target.value; api.rerender({ keepFocus: e.target.id }); }, 250);
   });
   $('#only-matches', root)?.addEventListener('change', (e) => { S.filters.onlyMatches = e.target.checked; api.rerender(); });
-  root.querySelector('[data-act="reset-filters"]')?.addEventListener('click', () => { Object.assign(S.filters, { branch: '', author: '', q: '', file: '', from: '', to: '', onlyMatches: false }); api.rerender(); });
+  root.querySelector('[data-act="reset-filters"]')?.addEventListener('click', () => { Object.assign(S.filters, { branch: '', author: '', q: '', file: '', from: '', to: '', type: '', size: '', onlyMatches: false }); api.rerender(); });
   root.querySelector('[data-act="clear-range"]')?.addEventListener('click', () => { S.range = { base: null, head: null }; api.rerender(); });
 
   const graph = $('.graph', root);
@@ -611,16 +622,17 @@ export function renderChat(root, S, api) {
   const label = contextLabel(S.chatContext);
   mount(root, html`
     <div class="chat">
-      <section class="panel chat-main" aria-label="Chat with the repository">
+      <section class="panel chat-main" aria-label="Chat with Iris about the repository">
+        <div class="iris-head"><span class="iris-mark" aria-hidden="true"></span><div><strong>Iris</strong><span class="small muted">RepoLens assistant · answers from commits and files, with the proof linked</span></div></div>
         <div class="chat-context">
           <span class="muted">Asking about:</span>
           ${label ? html`<span class="ctx-chip">${label}<button type="button" aria-label="Clear selection" data-act="clear-ctx">×</button></span>` : html`<span class="ctx-chip" style="padding-right:0.7rem">The whole repository</span>`}
-          ${S.ai ? html`<label style="display:inline-flex;gap:0.4rem;align-items:center;font-weight:400;margin:0 0 0 auto"><input type="checkbox" id="use-ai" ${S.useAI ? raw('checked') : ''}> Let AI phrase answers</label>` : html`<span class="small muted" style="margin-left:auto">Built-in engine (no AI key configured)</span>`}
+          ${S.ai ? html`<label style="display:inline-flex;gap:0.4rem;align-items:center;font-weight:400;margin:0 0 0 auto"><input type="checkbox" id="use-ai" ${S.useAI ? raw('checked') : ''}> Let AI phrase answers</label>` : html`<span class="small muted" style="margin-left:auto">Iris’s built-in engine (no AI key configured)</span>`}
         </div>
         <div class="messages" id="messages" aria-live="polite"></div>
         <form class="chat-form" id="chat-form">
           <label class="sr-only" for="chat-input">Your question</label>
-          <textarea id="chat-input" rows="1" placeholder="Ask about commits, files, modules, authors… e.g. “When was the delete feature added?”"></textarea>
+          <textarea id="chat-input" rows="1" placeholder="Ask Iris about commits, files, modules, people… e.g. “When was the delete feature added?”"></textarea>
           <button class="btn btn-primary" type="submit">Ask</button>
         </form>
       </section>
@@ -628,7 +640,7 @@ export function renderChat(root, S, api) {
         <div class="panel panel-pad">
           <h3>Try asking</h3>
           <div class="suggestions">${suggestions(S).map((q) => html`<button class="suggestion" type="button">${q}</button>`)}</div>
-          <p class="small muted" style="margin-top:1rem">Every answer links to the commits and files it is based on. If the repository doesn’t contain the answer, Gitwise says so.</p>
+          <p class="small muted" style="margin-top:1rem">Iris links every answer to the commits and files it is based on. If the repository doesn’t contain the answer, Iris says so instead of guessing.</p>
         </div>
       </aside>
     </div>`);
@@ -666,7 +678,7 @@ export function renderChat(root, S, api) {
           Object.assign(bot, { text: local.text, meta: `Built-in engine (${err.message})` });
         }
       } else {
-        Object.assign(bot, { text: local.text, meta: 'Built-in engine · answered from Git data' });
+        Object.assign(bot, { text: local.text, meta: 'Iris · answered from Git data' });
       }
     } catch (err) {
       Object.assign(bot, { text: `Sorry — I couldn't answer that: ${err.message}`, meta: null });
@@ -689,7 +701,7 @@ export function renderChat(root, S, api) {
 // ===== insights-view =====
 function waitFor(root, S, api, what) {
   const { kb } = S;
-  mount(root, html`<div class="loader"><h2>Preparing ${what}</h2><p class="muted">Gitwise needs the list of files each commit changed${kb.deps ? '' : ' and the dependency map'}.</p><div class="bar"><span id="prep-bar" style="width:5%"></span></div><p class="small muted" id="prep-txt"></p></div>`);
+  mount(root, html`<div class="loader"><h2>Preparing ${what}</h2><p class="muted">RepoLens needs the list of files each commit changed${kb.deps ? '' : ' and the dependency map'}.</p><div class="bar"><span id="prep-bar" style="width:5%"></span></div><p class="small muted" id="prep-txt"></p></div>`);
   kb.progress = (kind, done, total) => {
     const bar = $('#prep-bar');
     if (bar) bar.style.width = `${Math.max(5, Math.round((done / Math.max(1, total)) * 100))}%`;
@@ -775,7 +787,7 @@ export function renderGuide(root, S, api) {
   mount(root, html`
     <div class="map-layout">
       <section class="panel panel-pad">
-        <h2>Start here: a reading plan for ${kb.snap.repo.fullName}</h2>
+        <h2>Reading plan for ${kb.snap.repo.fullName}</h2>
         <p class="muted">An order to explore this repository in, worked out from its files, imports and history. Click any file, module or commit to open it.</p>
         <ol class="steps">
           ${steps.map((s) => html`<li>
@@ -800,13 +812,428 @@ export function renderGuide(root, S, api) {
     </div>`);
 }
 
+// ===== snapshot-view =====
+const fileChip = (p, label) => html`<button class="ref ref-file" type="button" data-file="${p}">${label || p.split('/').pop()}</button>`;
+const fmtBytes = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : b >= 1024 ? `${Math.round(b / 1024)} KB` : `${b} B`);
+const MIX_COLORS = ['#0e1a2b', '#2f6db5', '#c48a1c', '#2e8a5a', '#b4487c', '#6f58c4', '#d1553a', '#5d6b80'];
+
+function loading(root, title, text) {
+  mount(root, html`<div class="loader"><h2>${title}</h2><p class="muted">${text}</p><div class="bar"><span id="prep-bar" style="width:5%"></span></div><p class="small muted" id="prep-txt"></p></div>`);
+}
+
+/** Wait for the per-commit file lists (instant with the Git engine). */
+function waitIndex(root, S, api, what) {
+  loading(root, `Preparing ${what}`, 'RepoLens needs the list of files each commit changed.');
+  S.kb.progress = (kind, done, total) => {
+    const bar = $('#prep-bar');
+    if (bar) bar.style.width = `${Math.max(5, Math.round((done / Math.max(1, total)) * 100))}%`;
+    const t = $('#prep-txt');
+    if (t) t.textContent = `Commits: ${done} of ${total}`;
+  };
+  S.kb.ensureIndex().then(() => api.rerender()).catch((err) => mount(root, html`<div class="error-card"><h2>Could not prepare ${what}</h2><p>${err.message}</p></div>`));
+}
+
+export function renderSnapshot(root, S, api) {
+  const { kb } = S;
+  if (!kb.profile) {
+    loading(root, 'Reading the README and settings files', 'The Snapshot reads a handful of small files: README, package lists and sketches.');
+    kb.ensureProfile().then(() => api.rerender()).catch((err) => mount(root, html`<div class="error-card"><h2>Could not read the repository files</h2><p>${err.message}</p></div>`));
+    return;
+  }
+  const p = kb.profile;
+  const r = kb.snap.repo;
+  const st = p.stats;
+  const pl = pulse(kb.order, kb.commitFiles);
+  const groups = new Map();
+  for (const x of p.stack) { if (!groups.has(x.kind)) groups.set(x.kind, []); groups.get(x.kind).push(x); }
+  const STATUS = { active: 'Active: changed in the last 30 days', quiet: 'Quiet: no commits for over a month', inactive: 'Inactive: no commits for over six months' };
+
+  mount(root, html`
+    <div class="snap">
+      <section class="panel panel-pad snap-purpose" id="purpose-finder">
+        <h2>What this project does</h2>
+        ${p.purpose.description ? html`<p class="lead-line">${p.purpose.description}</p>` : ''}
+        ${p.purpose.readmeIntro ? html`<blockquote class="readme-quote">${p.purpose.readmeIntro}<footer>From ${fileChip(p.docs.readmePath, p.docs.readmePath)}</footer></blockquote>` : html`<p class="muted">The repository has no README introduction to quote.</p>`}
+        <p><strong>Purpose Finder:</strong> ${p.purpose.summary}</p>
+        ${p.purpose.topics.length ? html`<p class="chips">${p.purpose.topics.map((t) => html`<span class="chip">${t}</span>`)}</p>` : ''}
+        <div class="actions">
+          <button class="btn btn-small btn-primary" type="button" data-act="ask-overview">Ask Iris to explain it</button>
+          ${S.ai ? html`<button class="btn btn-small btn-quiet" type="button" data-act="ai-summary">Write an AI summary</button>` : ''}
+        </div>
+        <div id="ai-summary"></div>
+      </section>
+
+      <section class="panel panel-pad" id="snapshot">
+        <h2>Repository snapshot</h2>
+        <dl class="stat-grid">
+          <div><dt>Files</dt><dd>${fmtNum(st.files)}</dd></div>
+          <div><dt>Folders</dt><dd>${fmtNum(st.folders)}</dd></div>
+          <div><dt>Commits</dt><dd>${fmtNum(st.commits)}</dd></div>
+          <div><dt>Branches</dt><dd>${st.branches}</dd></div>
+          <div><dt>Contributors</dt><dd>${st.contributors}</dd></div>
+          <div><dt>Merges</dt><dd>${st.merges}</dd></div>
+          <div><dt>Tags</dt><dd>${st.tags}</dd></div>
+          <div><dt>Size</dt><dd>${fmtBytes(st.bytes)}</dd></div>
+        </dl>
+        <dl class="kv small">
+          <dt>Default branch</dt><dd><code>${r.defaultBranch}</code></dd>
+          <dt>First commit</dt><dd>${st.first ? fmtDate(st.first) : 'unknown'}</dd>
+          <dt>Last commit</dt><dd>${st.last ? html`${fmtDate(st.last)} <span class="muted">(${relTime(st.last)})</span>` : 'unknown'}</dd>
+          <dt>Licence</dt><dd>${r.license || html`<span class="muted">none found</span>`}</dd>
+          ${r.stars != null ? html`<dt>Stars, forks</dt><dd>${fmtNum(r.stars)}, ${fmtNum(r.forks)}</dd>` : ''}
+        </dl>
+      </section>
+
+      <section class="panel panel-pad" id="languages">
+        <h2>Language mix</h2>
+        ${p.mix.languages.length ? html`
+          <div class="langbar" role="img" aria-label="${p.mix.languages.map((l) => `${l.name} ${l.percent.toFixed(1)}%`).join(', ')}">${p.mix.languages.map((l, i) => html`<span style="width:${Math.max(0.6, l.percent)}%;background:${MIX_COLORS[i % MIX_COLORS.length]}" title="${l.name} ${l.percent.toFixed(1)}%"></span>`)}</div>
+          <ul class="lang-list">${p.mix.languages.slice(0, 8).map((l, i) => html`<li><i style="background:${MIX_COLORS[i % MIX_COLORS.length]}"></i><span>${l.name}</span><span class="muted">${l.percent.toFixed(1)}% · ${plural(l.files, 'file')}</span></li>`)}</ul>
+          ${p.mix.data.length ? html`<p class="small muted">Also: ${p.mix.data.map((d) => `${d.name} (${d.files})`).join(', ')}.</p>` : ''}`
+          : html`<p class="muted">No source code files were found.</p>`}
+        <p class="small muted">Measured by file size on <code>${r.defaultBranch}</code>, ignoring dependencies and build output.</p>
+      </section>
+
+      <section class="panel panel-pad" id="stack">
+        <h2>Tech stack</h2>
+        ${p.stack.length ? html`<dl class="stack-list">${[...groups].map(([kind, items]) => html`<div><dt>${kind}</dt><dd>${items.map((x) => html`<span class="chip" title="Found in ${x.evidence}">${x.name}</span>`)}</dd></div>`)}</dl>
+          <p class="small muted">Hover a name to see the file that proves it.</p>`
+          : html`<p class="muted">No package lists or framework files were found, so the stack is unknown.</p>`}
+      </section>
+
+      <section class="panel panel-pad" id="docs-health">
+        <h2>Docs health</h2>
+        <div class="health"><span class="health-score">${p.docs.score}</span><span><strong>${p.docs.grade}</strong><br><span class="small muted">out of 100, from ${p.docs.checks.length} checks</span></span></div>
+        <div class="bar"><span style="width:${p.docs.score}%"></span></div>
+        <ul class="checks">${p.docs.checks.map((c) => html`<li class="${c.ok ? 'ok' : ''}">${c.label}${c.ok && c.evidence ? html` <span class="small muted">${c.evidence}</span>` : ''}${c.ok ? '' : html`<div class="small muted">${c.tip}</div>`}</li>`)}</ul>
+      </section>
+
+      <section class="panel panel-pad" id="entry-points">
+        <h2>Entry points</h2>
+        <p class="small muted">Where the program most likely starts. Read these first.</p>
+        ${p.entries.length ? html`<ul class="dep-list">${p.entries.map((e) => html`<li>${fileChip(e.path, e.path)}<span class="ev">${e.why}</span></li>`)}</ul>` : html`<p class="muted">No obvious start file was found.</p>`}
+      </section>
+
+      <section class="panel panel-pad" id="config">
+        <h2>Configuration guide</h2>
+        ${p.config.length ? html`<table class="table"><tbody>${p.config.map((c) => html`<tr><td>${fileChip(c.path, c.path)}</td><td class="small">${c.what}</td></tr>`)}</tbody></table>` : html`<p class="muted">No configuration files were found.</p>`}
+      </section>
+
+      <section class="panel panel-pad" id="pulse">
+        <h2>Recent activity</h2>
+        <p><span class="status-dot ${pl.status}"></span><strong>${STATUS[pl.status]}</strong><br><span class="small muted">Last commit ${relTime(pl.lastCommitAt)}, on ${fmtDate(pl.lastCommitAt)}.</span></p>
+        <p class="small">In the 30 days before that commit: ${plural(pl.commits, 'commit')} by ${pl.authors.join(', ') || 'nobody'}${pl.types.length ? html`, mostly ${pl.types.slice(0, 3).map((t) => TYPE_INFO[t.type].label.toLowerCase()).join(', ')}` : ''}.</p>
+        ${pl.topFiles.length ? html`<p class="small">Most-edited files: ${pl.topFiles.map((t) => html`${fileChip(t.path)} `)}</p>` : ''}
+        <ul class="dep-list">${kb.order.slice(0, 5).map((c) => html`<li><button class="ref ref-commit" type="button" data-commit="${c.sha}">${shortSha(c.sha)}</button> ${cleanSubject(c.message, c.parents.length)} <span class="ev">${c.author.name}, ${relTime(c.authorDate)}</span></li>`)}</ul>
+        <button class="btn btn-small btn-quiet" type="button" data-tab-go="story">Read the full story</button>
+      </section>
+    </div>`);
+
+  root.querySelector('[data-act="ask-overview"]').addEventListener('click', () => { S.chatContext = null; S.pendingQuestion = 'What is this repository about?'; api.goto('ask'); });
+  root.querySelector('[data-tab-go]')?.addEventListener('click', (e) => api.goto(e.target.dataset.tabGo));
+  root.querySelector('[data-act="ai-summary"]')?.addEventListener('click', async (e) => {
+    e.target.disabled = true;
+    const out = $('#ai-summary', root);
+    mount(out, html`<p class="small muted"><span class="typing"><i></i><i></i><i></i></span> Asking the AI model…</p>`);
+    try {
+      const facts = [`Purpose: ${p.purpose.summary}`, p.purpose.description ? `Description: ${p.purpose.description}` : '', p.purpose.readmeIntro ? `README: ${p.purpose.readmeIntro}` : '',
+        `Stack: ${p.stack.map((x) => `${x.name} (${x.kind}, ${x.evidence})`).join('; ')}`, `Entry points: ${p.entries.map((x) => `[[f:${x.path}]] ${x.why}`).join('; ')}`].filter(Boolean).join('\n');
+      const ai = await askAI(kb, { task: 'chat', question: 'In 4 to 6 sentences for a beginner, explain what this project does, how it is built and where to start reading.', evidence: buildEvidence(kb, facts) });
+      mount(out, html`<div class="explain ai-answer">${renderRich(ai.text)}<p class="small muted">AI (${ai.model}), written from the facts above.</p></div>`);
+    } catch (err) { mount(out, html`<p class="small muted">${err.message}</p>`); }
+  });
+}
+
+// ===== story-view =====
+function monthChart(months) {
+  if (!months.length) return '';
+  const W = 1200; const H = 140;
+  const max = Math.max(...months.map((m) => m.commits));
+  const step = (W - 20) / months.length;
+  const bw = Math.max(4, Math.min(60, step - 6));
+  const bars = months.map((m, i) => {
+    const h = Math.max(2, (m.commits / max) * (H - 34));
+    return `<rect x="${10 + i * step}" y="${H - 20 - h}" width="${bw}" height="${h}" rx="2" fill="var(--ink)"><title>${esc(m.label)}: ${m.commits} commit(s)</title></rect>${months.length <= 16 ? `<text x="${10 + i * step + bw / 2}" y="${H - 6}" text-anchor="middle">${esc(m.daily ? m.label : m.label.replace(/^(\w{3})\w* \d{2}(\d{2})$/, '$1 ’$2'))}</text>${m.commits ? `<text x="${10 + i * step + bw / 2}" y="${H - 24 - h}" text-anchor="middle">${m.commits}</text>` : ''}` : ''}`;
+  }).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Commits per ${months[0].daily ? 'day' : 'month'}"><line x1="10" x2="${W - 10}" y1="${H - 20}" y2="${H - 20}" stroke="var(--rule)"/>${bars}${months.length > 16 ? `<text x="10" y="${H - 6}">${esc(months[0].label)}</text><text x="${W - 10}" y="${H - 6}" text-anchor="end">${esc(months.at(-1).label)}</text>` : ''}</svg>`;
+}
+
+const commitLine = (kb, c) => html`<li><button class="ref ref-commit" type="button" data-commit="${c.sha}">${shortSha(c.sha)}</button> <span>${commitOneLiner(c, kb.commitFiles[c.sha])}</span> <span class="ev">${c.author.name}, ${fmtDate(c.authorDate)}</span></li>`;
+
+function renderFinderResult(el, S, q) {
+  const { kb } = S;
+  const r = findFeature(q, kb.order, kb.commitFiles);
+  if (!r.terms.length) { mount(el, html`<p class="small muted">Type what the feature is called, for example “delete”, “login” or “cart”.</p>`); return; }
+  if (!r.earliest) { mount(el, html`<p class="small">No commit message or file name mentions ${r.terms.map((t) => html`“${t}” `)}. Try another word, or <button class="link-btn" type="button" data-ask-iris="When was ${q} added?">ask Iris</button>, who also searches the code.</p>`); return; }
+  const e = r.earliest;
+  mount(el, html`
+    <div class="finder-hit">
+      <p class="small muted">Earliest relevant commit</p>
+      <p><button class="ref ref-commit" type="button" data-commit="${e.commit.sha}">${shortSha(e.commit.sha)}</button> <strong>${cleanSubject(e.commit.message, e.commit.parents.length)}</strong></p>
+      <p class="small">${e.commit.author.name}, ${fmtDate(e.commit.authorDate, { dateStyle: 'medium', timeStyle: 'short' })}. Why it matched: ${e.why.join('; ')}.</p>
+    </div>
+    ${r.matches.length > 1 ? html`<details class="small"><summary>${plural(r.matches.length - 1, 'later related commit')}</summary><ul class="dep-list">${r.matches.slice(1, 15).map((m) => commitLine(kb, m.commit))}</ul></details>` : ''}`);
+}
+
+export function renderStory(root, S, api) {
+  const { kb } = S;
+  if (!kb.indexed) return waitIndex(root, S, api, 'the project story');
+  const st = projectStory(kb.order, kb.commitFiles);
+  const o = st.origins;
+  const days = Math.max(1, Math.round((Date.parse(st.last.authorDate) - Date.parse(st.first.authorDate)) / 86_400_000));
+  mount(root, html`
+    <div class="story-layout">
+      <div>
+        <section class="panel panel-pad">
+          <h2>The story of ${kb.snap.repo.name}</h2>
+          <p class="lead-line">Started on ${fmtDate(st.first.authorDate)} by ${o.authors.join(' and ')}. ${plural(kb.order.length, 'commit')} over ${plural(days, 'day')}, told here in ${plural(st.chapters.length, 'chapter')}.</p>
+          ${raw(monthChart(st.months))}
+        </section>
+
+        <section class="panel panel-pad" id="origins">
+          <h3>How it began</h3>
+          <p>The first commit, ${html`<button class="ref ref-commit" type="button" data-commit="${o.commit.sha}">${shortSha(o.commit.sha)}</button>`} “${cleanSubject(o.commit.message, 0)}”, was made by ${o.commit.author.name} on ${fmtDate(o.commit.authorDate, { dateStyle: 'medium', timeStyle: 'short' })}.
+          ${o.firstDay.length > 1 ? ` ${plural(o.firstDay.length - 1, 'more commit')} followed on the first day.` : ''}</p>
+          ${o.files.length ? html`<p class="small">The first files were: ${o.files.slice(0, 12).map((p) => html`${fileChip(p, p)} `)}${o.files.length > 12 ? `and ${o.files.length - 12} more.` : ''}</p>` : ''}
+        </section>
+
+        <ol class="chapters">
+          ${st.chapters.map((ch, i) => html`<li class="chapter">
+            <div class="chapter-head">
+              <span class="chapter-num">Chapter ${i + 1}</span>
+              <h3>${ch.title}</h3>
+              <p class="small muted">${fmtDate(ch.from)}${ch.from.slice(0, 10) !== ch.to.slice(0, 10) ? ` – ${fmtDate(ch.to)}` : ''} · ${plural(ch.commits.length, 'commit')} · ${ch.authors.join(', ')}</p>
+              <p class="small">${[ch.features ? plural(ch.features, 'feature') : '', ch.fixes ? plural(ch.fixes, 'bug fix', 'bug fixes') : '', ch.merges ? plural(ch.merges, 'merge') : '', `${fmtNum(ch.lines)} lines changed`].filter(Boolean).join(' · ')}</p>
+            </div>
+            <ul class="dep-list commit-lines">${ch.commits.slice(0, 8).map((c) => commitLine(kb, c))}</ul>
+            ${ch.commits.length > 8 ? html`<details><summary class="small">Show ${plural(ch.commits.length - 8, 'more commit')}</summary><ul class="dep-list commit-lines">${ch.commits.slice(8).map((c) => commitLine(kb, c))}</ul></details>` : ''}
+          </li>`)}
+        </ol>
+      </div>
+
+      <aside>
+        <section class="panel panel-pad" id="feature-finder">
+          <h3>Feature Finder</h3>
+          <p class="small muted">When was something added? Name it and RepoLens finds the earliest commit.</p>
+          <form class="tool-row" id="finder-form"><label class="sr-only" for="finder-q">Feature name</label><input id="finder-q" placeholder="e.g. delete, login, CORS" value="${S.finder || ''}"><button class="btn btn-small btn-primary" type="submit">Find</button></form>
+          <div id="finder-out"></div>
+        </section>
+        <section class="panel panel-pad" id="latest">
+          <h3>Latest changes</h3>
+          <ul class="dep-list">${st.latest.map((c) => commitLine(kb, c))}</ul>
+        </section>
+        <section class="panel panel-pad" id="biggest">
+          <h3>Biggest changes</h3>
+          <p class="small muted">By lines added and removed (merges excluded).</p>
+          <ul class="dep-list">${st.biggest.map((b) => html`<li><button class="ref ref-commit" type="button" data-commit="${b.commit.sha}">${shortSha(b.commit.sha)}</button> ${cleanSubject(b.commit.message, 1)} <span class="ev">${b.size.label}: ${fmtNum(b.size.lines)} lines in ${plural(b.size.files, 'file')}</span></li>`)}</ul>
+          <button class="btn btn-small btn-quiet" type="button" data-filter-size="large">Show all large changes</button>
+        </section>
+        <section class="panel panel-pad">
+          <h3>Bug fixes</h3>
+          ${(() => { const fixes = kb.order.filter((c) => classifyMessage(c.message, c.parents.length).type === 'fix'); return fixes.length
+            ? html`<p class="small">${plural(fixes.length, 'commit')} look like bug fixes.</p><ul class="dep-list">${fixes.slice(0, 5).map((c) => commitLine(kb, c))}</ul><button class="btn btn-small btn-quiet" type="button" data-filter-type="fix">Show all bug fixes</button>`
+            : html`<p class="small muted">No commit message describes a bug fix.</p>`; })()}
+        </section>
+      </aside>
+    </div>`);
+
+  const out = $('#finder-out', root);
+  const run = (q) => { S.finder = q; renderFinderResult(out, S, q); };
+  $('#finder-form', root).addEventListener('submit', (e) => { e.preventDefault(); run($('#finder-q', root).value); });
+  if (S.finder) run(S.finder);
+  root.addEventListener('click', (e) => {
+    const t = e.target.closest('[data-filter-type], [data-filter-size], [data-ask-iris]');
+    if (!t) return;
+    if (t.dataset.askIris) { S.chatContext = null; S.pendingQuestion = t.dataset.askIris; api.goto('ask'); return; }
+    Object.assign(S.filters, { branch: '', author: '', q: '', file: '', from: '', to: '', type: t.dataset.filterType || '', size: t.dataset.filterSize || '', onlyMatches: true });
+    api.goto('history');
+  });
+}
+
+// ===== compare-view =====
+export function renderCompare(root, S, api) {
+  const { kb } = S;
+  const c = S.cmp || (S.cmp = { mode: 'branches', a: kb.snap.branches.find((b) => b.isDefault)?.name || '', b: kb.snap.branches.find((b) => !b.isDefault)?.name || '', ca: kb.order.at(-1).sha, cb: kb.order[0].sha });
+  const commitOpts = (sel) => kb.order.slice(0, 400).map((x) => html`<option value="${x.sha}" ${x.sha === sel ? raw('selected') : ''}>${shortSha(x.sha)} · ${cleanSubject(x.message, x.parents.length).slice(0, 60)} (${fmtDate(x.authorDate)})</option>`);
+  const branchOpts = (sel) => kb.snap.branches.map((b) => html`<option value="${b.name}" ${b.name === sel ? raw('selected') : ''}>${b.name}${b.isDefault ? ' (default)' : ''}</option>`);
+  mount(root, html`
+    <div class="compare">
+      <section class="panel panel-pad">
+        <h2>Compare</h2>
+        <p class="muted">See exactly what differs between two branches, or between any two points in history.</p>
+        <div class="seg" role="group" aria-label="What to compare">
+          <button type="button" data-mode="branches" aria-pressed="${c.mode === 'branches'}">Two branches</button>
+          <button type="button" data-mode="commits" aria-pressed="${c.mode === 'commits'}">Two commits</button>
+        </div>
+        <form id="cmp-form" class="cmp-form">
+          ${c.mode === 'branches'
+            ? html`<div><label for="cmp-a">Base branch</label><select id="cmp-a" name="a">${branchOpts(c.a)}</select></div><div><label for="cmp-b">Compare with</label><select id="cmp-b" name="b">${branchOpts(c.b)}</select></div>`
+            : html`<div><label for="cmp-ca">Older commit</label><select id="cmp-ca" name="ca">${commitOpts(c.ca)}</select></div><div><label for="cmp-cb">Newer commit</label><select id="cmp-cb" name="cb">${commitOpts(c.cb)}</select></div>`}
+          <button class="btn btn-primary" type="submit">Compare</button>
+        </form>
+        ${kb.snap.branches.length < 2 && c.mode === 'branches' ? html`<p class="small muted">This repository has only one branch, so compare two commits instead.</p>` : ''}
+      </section>
+      <div id="cmp-out"></div>
+    </div>`);
+  root.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => { c.mode = b.dataset.mode; c.ran = false; api.rerender(); }));
+  $('#cmp-form', root).addEventListener('submit', (e) => {
+    e.preventDefault();
+    for (const el of e.target.elements) if (el.name) c[el.name] = el.value;
+    c.ran = true;
+    runCompare($('#cmp-out', root), S, api);
+  });
+  if (c.ran) runCompare($('#cmp-out', root), S, api);
+}
+
+async function runCompare(out, S, api) {
+  const { kb } = S;
+  const c = S.cmp;
+  let base; let head; let title; let intro = null;
+  if (c.mode === 'branches') {
+    const A = kb.snap.branches.find((b) => b.name === c.a);
+    const B = kb.snap.branches.find((b) => b.name === c.b);
+    if (!A || !B || A.name === B.name) { mount(out, html`<div class="notice">Choose two different branches.</div>`); return; }
+    const cb = compareBranches(kb.bySha, kb.order, A.sha, B.sha);
+    title = html`<code>${A.name}</code> vs <code>${B.name}</code>`;
+    intro = html`
+      <p>${cb.same ? html`Both branches point to the same history.` : cb.bContainsA ? html`<code>${B.name}</code> is ${plural(cb.onlyB.length, 'commit')} ahead of <code>${A.name}</code> and contains all of it, so it can be merged without conflicts from history.`
+        : cb.aContainsB ? html`<code>${B.name}</code> is already fully merged into <code>${A.name}</code>; <code>${A.name}</code> has ${plural(cb.onlyA.length, 'commit')} more.`
+        : html`The branches have split: <code>${B.name}</code> has ${plural(cb.onlyB.length, 'commit')} that <code>${A.name}</code> doesn’t, and <code>${A.name}</code> has ${plural(cb.onlyA.length, 'commit')} that <code>${B.name}</code> doesn’t.`}</p>
+      ${cb.base ? html`<p class="small muted">They last shared commit <button class="ref ref-commit" type="button" data-commit="${cb.base.sha}">${shortSha(cb.base.sha)}</button> “${cleanSubject(cb.base.message, cb.base.parents.length)}” (${fmtDate(cb.base.authorDate)}).</p>` : ''}
+      <div class="cols-2">
+        <div><h3>Only on ${A.name} (${cb.onlyA.length})</h3>${cb.onlyA.length ? html`<ul class="dep-list">${cb.onlyA.slice(0, 30).map((x) => commitLine(kb, x))}</ul>` : html`<p class="small muted">Nothing.</p>`}</div>
+        <div><h3>Only on ${B.name} (${cb.onlyB.length})</h3>${cb.onlyB.length ? html`<ul class="dep-list">${cb.onlyB.slice(0, 30).map((x) => commitLine(kb, x))}</ul>` : html`<p class="small muted">Nothing.</p>`}</div>
+      </div>`;
+    base = A.sha; head = B.sha;
+  } else {
+    const x = kb.bySha.get(c.ca); const y = kb.bySha.get(c.cb);
+    if (!x || !y || x.sha === y.sha) { mount(out, html`<div class="notice">Choose two different commits.</div>`); return; }
+    [base, head] = Date.parse(x.committerDate) <= Date.parse(y.committerDate) ? [x.sha, y.sha] : [y.sha, x.sha];
+    title = html`<code>${shortSha(base)}</code> → <code>${shortSha(head)}</code>`;
+  }
+  mount(out, html`<section class="panel panel-pad"><h2>${title}</h2>${intro || ''}<div id="cmp-net"><p class="small muted"><span class="typing"><i></i><i></i><i></i></span> Comparing files…</p></div></section>`);
+  const commits = rangeCommits(kb.bySha, kb.order, base, head);
+  const cmp = await kb.compare(base, head).catch(() => null);
+  const rs = summarizeRange({ commits, netFiles: cmp?.files || null, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf });
+  mount($('#cmp-net', out), html`
+    <div class="explain">
+      <h3>What ${c.mode === 'branches' ? `${c.b} adds` : 'changed'}</h3>
+      ${renderRich(rs.summary)}
+      <ul>${rs.bullets.map((b) => html`<li>${renderRich(b)}</li>`)}</ul>
+    </div>
+    ${rs.files?.length ? html`<h3>Net file changes (${rs.files.length})</h3><ul class="files">${rs.files.slice(0, 80).map((f) => html`<li><details><summary><span class="status ${f.status}">${f.status}</span><span class="path">${f.path}</span><span class="plusminus"><span class="p">+${f.additions}</span> <span class="m">−${f.deletions}</span></span></summary></details></li>`)}</ul>` : ''}
+    <div class="actions"><button class="btn btn-small btn-quiet" type="button" id="cmp-graph">Show in the commit graph</button><button class="btn btn-small btn-quiet" type="button" id="cmp-ask">Ask Iris about this</button>
+    <a class="btn btn-small btn-quiet" href="${kb.snap.repo.url}/compare/${base}...${head}" target="_blank" rel="noopener">Open on GitHub</a></div>`);
+  $('#cmp-graph', out).addEventListener('click', () => { S.range = { base, head }; S.rangeView = true; S.selected = head; api.goto('history'); });
+  $('#cmp-ask', out).addEventListener('click', () => api.askAbout({ type: 'range', base, head }));
+}
+
+// ===== files-view =====
+function treeHtml(node, S, depth = 0) {
+  const dirs = [...node.dirs.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const files = [...node.files].sort((a, b) => a.name.localeCompare(b.name));
+  const isOpen = (d) => S.files.open.has(d.path) || !!S.files.q || (depth === 0 && d.count <= 40);
+  return html`${dirs.map((d) => html`<li><details data-dir="${d.path}" ${isOpen(d) ? raw('open') : ''}><summary><span class="folder">${d.name}</span><span class="count">${d.count}</span></summary><ul>${treeHtml(d, S, depth + 1)}</ul></details></li>`)}
+    ${files.map((f) => html`<li><button type="button" class="tree-file ${S.files.path === f.path ? 'on' : ''} ${S.files.added?.has(f.path) ? 'is-new' : ''}" data-pick="${f.path}">${f.name}<span class="count">${fmtBytes(f.size)}</span></button></li>`)}`;
+}
+
+export function renderFilesTab(root, S, api) {
+  const { kb } = S;
+  const F = S.files || (S.files = { path: null, at: '', q: '', open: new Set() });
+  const atCommit = F.at ? kb.bySha.get(F.at) : null;
+  if (F.at && !F.tree) {
+    loading(root, `Opening the project at ${shortSha(F.at)}`, 'Time Machine: reading every file as it was at that commit.');
+    kb.treeAt(F.at).then((res) => {
+      F.tree = res.tree;
+      const then = new Set(res.tree.map((x) => x.path));
+      const now = new Set(kb.snap.tree.map((x) => x.path));
+      F.addedLater = kb.snap.tree.filter((x) => !then.has(x.path)).length;
+      F.removedLater = res.tree.filter((x) => !now.has(x.path)).map((x) => x.path);
+      F.added = null;
+      api.rerender();
+    }).catch((err) => { F.at = ''; toast(`Time Machine: ${err.message}`, 'error'); api.rerender(); });
+    return;
+  }
+  const tree = F.at ? F.tree : kb.snap.tree;
+  const q = F.q.trim().toLowerCase();
+  const shown = q ? tree.filter((x) => x.path.toLowerCase().includes(q)) : tree;
+  const root2 = buildFileTree(shown);
+  mount(root, html`
+    <div class="files-layout">
+      <section class="panel">
+        <div class="panel-pad tm-bar" id="time-machine">
+          <label for="tm-at">Time Machine: browse the project as it was at</label>
+          <select id="tm-at"><option value="">Today (latest on ${kb.snap.repo.defaultBranch})</option>${kb.order.slice(0, 500).map((c) => html`<option value="${c.sha}" ${c.sha === F.at ? raw('selected') : ''}>${fmtDate(c.authorDate)} · ${shortSha(c.sha)} · ${cleanSubject(c.message, c.parents.length).slice(0, 50)}</option>`)}</select>
+          ${atCommit ? html`<p class="small tm-note">Showing ${plural(tree.length, 'file')} as of ${fmtDate(atCommit.authorDate)}. Since then ${plural(F.addedLater, 'file')} ${F.addedLater === 1 ? 'was' : 'were'} added${F.removedLater.length ? ` and ${F.removedLater.length} removed` : ''}. <button class="link-btn" type="button" data-act="tm-now">Back to today</button></p>` : ''}
+          <label class="sr-only" for="tree-q">Filter files</label>
+          <input id="tree-q" placeholder="Filter files, e.g. route or .jsx" value="${F.q}">
+        </div>
+        <ul class="tree" id="file-tree" aria-label="Folders and files">${shown.length ? treeHtml(root2, S) : html`<li class="muted small panel-pad">No file matches “${F.q}”.</li>`}</ul>
+      </section>
+      <aside class="panel detail" id="file-story"></aside>
+    </div>`);
+
+  $('#tm-at', root).addEventListener('change', (e) => { F.at = e.target.value; F.tree = null; api.rerender(); });
+  root.querySelector('[data-act="tm-now"]')?.addEventListener('click', () => { F.at = ''; F.tree = null; api.rerender(); });
+  let t;
+  $('#tree-q', root).addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { F.q = e.target.value; api.rerender({ keepFocus: 'tree-q' }); }, 200); });
+  $('#file-tree', root).addEventListener('toggle', (e) => { const d = e.target.dataset?.dir; if (d) (e.target.open ? F.open.add(d) : F.open.delete(d)); }, true);
+  $('#file-tree', root).addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b) { F.path = b.dataset.pick; api.rerender(); } });
+  renderFileStory($('#file-story', root), S, api);
+}
+
+function renderFileStory(el, S, api) {
+  const { kb } = S;
+  const path = S.files.path;
+  if (!path) {
+    mount(el, html`<div class="detail-body"><h2>File Story</h2><p class="muted">Pick a file to see when it was created, every commit that changed it and who worked on it.</p>
+      ${kb.profile?.entries.length ? html`<p class="small">Good first files: ${kb.profile.entries.slice(0, 3).map((e) => html`<button class="ref ref-file" type="button" data-pick-story="${e.path}">${e.path}</button> `)}</p>` : ''}</div>`);
+    el.querySelectorAll('[data-pick-story]').forEach((b) => b.addEventListener('click', () => { S.files.path = b.dataset.pickStory; api.rerender(); }));
+    return;
+  }
+  const ref = S.files.at || kb.snap.repo.defaultBranch;
+  if (!kb.indexed) {
+    mount(el, html`<div class="detail-body"><h2>${path.split('/').pop()}</h2><p class="small muted">${path}</p><p class="muted"><span class="typing"><i></i><i></i><i></i></span> Indexing commits to build this file’s story…</p></div>`);
+    kb.ensureIndex().then(() => api.rerender()).catch(() => {});
+    return;
+  }
+  const fs = fileStory(path, kb.order, kb.commitFiles);
+  mount(el, html`
+    <div class="detail-head"><span class="type-pill">File Story</span><h2>${path.split('/').pop()}</h2><p class="small muted" style="margin:0">${path}</p></div>
+    <div class="detail-body">
+      <p>${fs.summary}</p>
+      ${fs.authors.length ? html`<p class="small"><strong>Who worked on it:</strong> ${fs.authors.map((a) => `${a.name} (${a.n})`).join(', ')}</p>` : ''}
+      <div class="actions">
+        <button class="btn btn-small btn-primary" type="button" data-act="ask">Ask Iris about this file</button>
+        <button class="btn btn-small btn-quiet" type="button" data-act="graph">Show in the commit graph</button>
+        <a class="btn btn-small btn-quiet" href="${kb.snap.repo.url}/blob/${encodeURIComponent(ref)}/${path.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener">View the code${S.files.at ? ' at this point' : ''}</a>
+      </div>
+      <h3>Every change, oldest first</h3>
+      <ol class="file-timeline">${fs.touched.map((t) => html`<li>
+        <span class="status ${t.change.status}">${t.change.status}</span>
+        <button class="ref ref-commit" type="button" data-commit="${t.commit.sha}">${shortSha(t.commit.sha)}</button>
+        ${cleanSubject(t.commit.message, t.commit.parents.length)}
+        <span class="ev">${t.commit.author.name}, ${fmtDate(t.commit.authorDate)} · +${t.change.additions || 0} −${t.change.deletions || 0}${t.change.oldPath ? ` · renamed from ${t.change.oldPath}` : ''}</span>
+      </li>`)}</ol>
+    </div>`);
+  el.querySelector('[data-act="ask"]').addEventListener('click', () => api.askAbout({ type: 'file', path }));
+  el.querySelector('[data-act="graph"]').addEventListener('click', () => {
+    Object.assign(S.filters, { branch: '', author: '', q: '', file: path, from: '', to: '', type: '', size: '', onlyMatches: true });
+    api.goto('history');
+  });
+}
+
 // ===== explore =====
 const TABS = [
+  { id: 'overview', label: 'Snapshot', render: renderSnapshot },
+  { id: 'story', label: 'Story', render: renderStory },
   { id: 'history', label: 'History', render: renderHistory },
+  { id: 'compare', label: 'Compare', render: renderCompare },
+  { id: 'files', label: 'Files', render: renderFilesTab },
   { id: 'map', label: 'Dependency map', render: renderDeps },
-  { id: 'ask', label: 'Ask the repo', render: renderChat },
   { id: 'insights', label: 'Insights', render: renderInsights },
-  { id: 'guide', label: 'Start here', render: renderGuide },
+  { id: 'guide', label: 'Reading plan', render: renderGuide },
+  { id: 'ask', label: 'Ask Iris', render: renderChat },
 ];
 
 /** All page state lives here. */
@@ -815,11 +1242,14 @@ const S = {
   health: null,
   ai: false,
   useAI: true,
-  tab: 'history',
+  tab: 'overview',
   selected: null,
+  files: null,
+  cmp: null,
+  finder: '',
   range: { base: null, head: null },
   rangeView: false,
-  filters: { branch: '', author: '', q: '', file: '', from: '', to: '', onlyMatches: false },
+  filters: { branch: '', author: '', q: '', file: '', from: '', to: '', type: '', size: '', onlyMatches: false },
   module: null,
   depsDetailed: true,
   chat: [],
@@ -856,13 +1286,15 @@ const api = {
     if (S.tab !== 'map') setTab('map'); else renderTab();
   },
   openFile(path) {
-    S.filters = { ...S.filters, file: path, q: '', author: '', branch: '', onlyMatches: true };
+    S.files = S.files || { path: null, at: '', q: '', open: new Set() };
+    S.files.path = path;
     S.chatContext = { type: 'file', path };
-    S.selected = null;
-    S.rangeView = false;
-    setTab('history');
-    toast(`Showing commits that touched ${path.split('/').pop()}`);
+    // Open the folders that lead to the file.
+    const parts = path.split('/');
+    for (let i = 1; i < parts.length; i++) S.files.open.add(parts.slice(0, i).join('/'));
+    setTab('files');
   },
+  goto(id) { setTab(id); scrollTo({ top: $('#view').offsetTop - 70, behavior: 'smooth' }); },
   askAbout(ctx) {
     S.chatContext = ctx;
     setTab('ask');
@@ -881,7 +1313,7 @@ document.addEventListener('click', (e) => {
 });
 
 function setTab(id) {
-  S.tab = TABS.some((t) => t.id === id) ? id : 'history';
+  S.tab = TABS.some((t) => t.id === id) ? id : 'overview';
   if (location.hash.slice(1) !== S.tab) history.replaceState(null, '', `${location.pathname}${location.search}#${S.tab}`);
   renderShell();
 }
@@ -896,16 +1328,24 @@ function renderEmpty() {
     <div class="empty-state">
       <div>
         <h1>Which repository are you trying to understand?</h1>
-        <p class="muted">Paste a public GitHub link above. Gitwise reads its full history on every branch and its source code, then gives you the graph, explanations, dependency map and a chatbot.</p>
+        <p class="muted">Paste a public GitHub link above. RepoLens reads its full history on every branch and its files, then shows what the project does, how it was built, how its parts connect and how it changed over time.</p>
         <p>${SAMPLE_REPOS.map((s) => html`<button class="sample" type="button" data-sample="${s.url}">${s.label} <span class="tag">${s.tag}</span></button> `)}</p>
       </div>
       <div class="panel panel-pad">
-        <h3>What Gitwise can analyse</h3>
+        <h3>What you get</h3>
+        <ul class="small feature-mini">
+          <li><strong>Snapshot:</strong> purpose, tech stack, language mix, entry points, config files and docs health</li>
+          <li><strong>Story:</strong> how the project began, its chapters, latest and biggest changes, and the Feature Finder</li>
+          <li><strong>History:</strong> commit graph with every commit explained, search and filters</li>
+          <li><strong>Compare</strong> two branches or commits, <strong>Files</strong> with File Story and the Time Machine</li>
+          <li><strong>Dependency map, Insights, Reading plan</strong> and <strong>Ask Iris</strong>, our repository assistant</li>
+        </ul>
+        <h3>What RepoLens can analyse</h3>
         <ul class="small">
-          <li>Public GitHub repositories (private ones need GitHub sign-in, coming in Pro).</li>
+          <li>Public GitHub repositories (private ones need GitHub sign-in, coming in the Maker plan).</li>
           <li>Up to 3,000 commits and 30 branches with the local Git engine; 300 commits per branch in GitHub mode.</li>
           <li>Repositories up to 200 MB (the hackathon limit is 50 MB).</li>
-          <li>Imports in JavaScript/TypeScript, Python and Java, plus Go, C#, C/C++, PHP, Ruby, Rust, CSS and HTML. Other files appear by folder.</li>
+          <li>Imports in JavaScript/TypeScript, Python and Java, plus Go, C#, C/C++ (including Arduino .ino), PHP, Ruby, Rust, CSS and HTML. Other files appear by folder.</li>
         </ul>
       </div>
     </div>`);
@@ -929,7 +1369,7 @@ const ERROR_HELP = {
   'not-found': 'Make sure the repository is public and the spelling is right. Private repositories cannot be read.',
   empty: 'There is nothing to explore until someone pushes a commit.',
   'too-large': 'Try a smaller repository.',
-  'rate-limit': 'Run Gitwise with its local server (npm start), or add a GitHub token on your account page.',
+  'rate-limit': 'Run RepoLens with its local server (npm start), or add a GitHub token on your account page.',
   network: 'Check your internet connection and try again.',
 };
 
@@ -1016,10 +1456,10 @@ async function start(value) {
   showValidity(parsed);
   if (!parsed.valid) { renderError(new RepoLoadError('invalid', parsed.reason)); return; }
   history.replaceState(null, '', `explore.html?repo=${encodeURIComponent(parsed.fullName)}${location.hash}`);
-  document.title = `${parsed.fullName} — Gitwise`;
+  document.title = `${parsed.fullName} — RepoLens`;
 
-  Object.assign(S, { kb: null, selected: null, range: { base: null, head: null }, rangeView: false, module: null, chat: [], chatContext: null });
-  S.filters = { branch: '', author: '', q: '', file: '', from: '', to: '', onlyMatches: false };
+  Object.assign(S, { kb: null, selected: null, range: { base: null, head: null }, rangeView: false, module: null, chat: [], chatContext: null, files: null, cmp: null, finder: '' });
+  S.filters = { branch: '', author: '', q: '', file: '', from: '', to: '', type: '', size: '', onlyMatches: false };
   const client = await createClient(parsed.owner, parsed.repo);
   let step = 0;
   renderLoader(parsed.fullName, client.mode, step);
@@ -1041,14 +1481,14 @@ async function start(value) {
     S.kb = buildKnowledge(snap, client);
     S.selected = S.kb.order[0]?.sha || null;
     clearInterval(ticker);
-    setTab(location.hash.slice(1) || 'history');
+    setTab(location.hash.slice(1) || 'overview');
     validity.className = 'validity ok';
     mount(validity, html`<span class="dot"></span><span>Loaded ${parsed.fullName}: ${plural(S.kb.order.length, 'commit')} on ${plural(snap.branches.length, 'branch', 'branches')} in ${((Date.now() - t0) / 1000).toFixed(1)} s.</span>`);
     remember(parsed.fullName);
     // API mode: index changed files in the background.
     if (!S.kb.indexed) {
       S.kb.progress = (kind, done, total) => { const el = $('#bg-status'); if (el && kind === 'index') el.textContent = `Indexing which files each commit changed: ${done} of ${total}…`; };
-      S.kb.ensureIndex().then(() => { $('#bg-status')?.setAttribute('hidden', ''); if (S.tab === 'history') renderTab(); }).catch(() => {});
+      S.kb.ensureIndex().then(() => { $('#bg-status')?.setAttribute('hidden', ''); if (['history', 'overview'].includes(S.tab)) renderTab(); }).catch(() => {});
     }
   } catch (err) {
     clearInterval(ticker);

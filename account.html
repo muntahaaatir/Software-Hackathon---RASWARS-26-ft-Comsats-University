@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Your account — log in or sign up — Gitwise</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314213d'/%3E%3Cpath d='M9 5v22' stroke='%23e4572e' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M9 20c0-6 4-8 10-8h5' stroke='%232e86ab' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='20' r='4' fill='%23fff'/%3E%3Ccircle cx='23' cy='12' r='4' fill='%23fff'/%3E%3C/svg%3E">
+  <title>Log in or sign up | RepoLens</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e1a2b'/%3E%3Ctext x='16' y='23' font-family='Arial' font-weight='700' font-size='19' text-anchor='middle' fill='%23e0a074'%3EP%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="js/pages.js"></script>
 </head>
@@ -12,45 +12,13 @@
   <header id="site-header"></header>
   <main id="main" class="wrap">
     <div id="auth" hidden>
-    <div class="auth-wrap">
-      <div>
-        <h1 style="font-size:var(--step-4);max-width:14ch">Your own map of every repo you study.</h1>
-        <p class="muted" style="font-size:var(--step-1);max-width:40ch">An account saves the repositories you explore, your Git Academy progress and, for teachers, your class reports.</p>
-      </div>
-      <div class="auth-card">
-        <div class="auth-tabs seg" role="tablist">
-          <button type="button" role="tab" id="tab-login" data-mode="login" aria-pressed="true">Log in</button>
-          <button type="button" role="tab" id="tab-signup" data-mode="signup" aria-pressed="false">Create account</button>
+      <div class="auth-wrap">
+        <div>
+          <h1 class="auth-title">One account, set up for how you use Git.</h1>
+          <p class="muted auth-lede">Students join their teacher’s class with a code, hobbyists and professionals keep a workspace of repositories, and teachers run classes, quizzes and reviews.</p>
         </div>
-
-        <form id="login-form" novalidate>
-          <div class="field"><label for="li-email">Email</label><input id="li-email" type="email" autocomplete="email" required></div>
-          <div class="field"><label for="li-pass">Password</label><input id="li-pass" type="password" autocomplete="current-password" required></div>
-          <label style="display:flex;gap:0.5rem;font-weight:400;margin-bottom:1rem"><input type="checkbox" id="li-remember" checked> Keep me logged in for 30 days</label>
-          <p class="field-error" id="li-error" role="alert"></p>
-          <button class="btn btn-primary" type="submit" style="width:100%">Log in</button>
-        </form>
-
-        <form id="signup-form" novalidate hidden>
-          <div class="field"><label for="su-name">Name</label><input id="su-name" autocomplete="name" required><p class="field-error" data-for="name"></p></div>
-          <div class="field"><label for="su-email">Email</label><input id="su-email" type="email" autocomplete="email" required><p class="field-error" data-for="email"></p></div>
-          <div class="field">
-            <label for="su-pass">Password</label>
-            <input id="su-pass" type="password" autocomplete="new-password" required aria-describedby="su-strength">
-            <div class="strength" aria-hidden="true"><span id="su-bar" style="width:0"></span></div>
-            <p class="hint" id="su-strength">At least 8 characters, with a number, capital or symbol.</p>
-            <p class="field-error" data-for="password"></p>
-          </div>
-          <fieldset style="border:0;padding:0;margin:0 0 1rem">
-            <legend style="font-weight:700;font-size:var(--step--1);margin-bottom:0.4rem">I’m using Gitwise as a…</legend>
-            <div class="roles" id="roles"></div>
-            <p class="field-error" data-for="role"></p>
-          </fieldset>
-          <button class="btn btn-primary" type="submit" style="width:100%">Create account</button>
-        </form>
-        <p class="small muted" style="margin-top:1rem">Prototype note: accounts are stored only in this browser, and passwords are saved as salted PBKDF2 hashes — never as plain text.</p>
+        <div id="auth-card"></div>
       </div>
-    </div>
     </div>
     <div id="account"></div>
   </main>

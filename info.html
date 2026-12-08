@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>About, privacy, cookies and terms | RepoLens</title>
+  <meta name="description" content="About Team Scubatronics, the RepoLens privacy policy (cookies and data storage) and terms of use.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e1a2b'/%3E%3Ctext x='16' y='23' font-family='Arial' font-weight='700' font-size='19' text-anchor='middle' fill='%23e0a074'%3EP%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/pages.js"></script>
+</head>
+<body data-page="info">
+  <header id="site-header"></header>
+
+  <main id="main" class="section">
+    <div class="wrap info">
+      <div class="info-tabs" role="tablist" aria-label="Information pages">
+        <button role="tab" id="tab-about" aria-controls="about" aria-selected="true">About Team Scubatronics</button>
+        <button role="tab" id="tab-privacy" aria-controls="privacy" aria-selected="false" tabindex="-1">Privacy policy</button>
+        <button role="tab" id="tab-cookies" aria-controls="cookies" aria-selected="false" tabindex="-1">Cookies and data storage</button>
+        <button role="tab" id="tab-terms" aria-controls="terms" aria-selected="false" tabindex="-1">Terms of use</button>
+      </div>
+
+      <!-- TEAM: this is your own text from the brief, with only the first sentence tidied. -->
+      <article class="info-panel prose" id="about" role="tabpanel" aria-labelledby="tab-about">
+        <h1>About Team Scubatronics</h1>
+        <p class="lede">We are a team of high schoolers from Lahore. Our founding members, Muntaha Aatir and Shizza Kashif, have been doing robotics together for about three years.</p>
+        <p>We build robots such as a line follower and an obstacle-avoiding robot, as well as small electronics and hardware projects. We also build different website projects, and this is one of them.</p>
+        <p>We take part in school and university level STEM competitions, robotics competitions and hackathons. We are self-funded and do all the work ourselves, with some guidance from our mentors.</p>
+        <h2>Why we built RepoLens</h2>
+        <p>Every one of our projects ends up on GitHub: robot code, sketches, websites. The hard part was never writing our own code. It was opening someone else’s repository and not knowing where to begin. RepoLens is the guide we wanted when we started.</p>
+        <p class="muted small">RepoLens was built for RASathon 1.0 at Raswars ’26, COMSATS University. Find us on GitHub: <a href="https://github.com/muntahaaatir" rel="noopener">@muntahaaatir</a>.</p>
+      </article>
+
+      <article class="info-panel prose" id="privacy" role="tabpanel" aria-labelledby="tab-privacy" hidden>
+        <h1>Privacy policy</h1>
+        <p class="lede">Short version: RepoLens has no tracking, no adverts and no analytics. Your account lives in your own browser, not on our servers.</p>
+        <p class="muted small">Last updated 8 December 2026. RepoLens is a student hackathon prototype.</p>
+
+        <p>RepoLens has no adverts, analytics or tracking. For what is saved on your device, see <a href="#cookies">Cookies and data storage</a>.</p>
+
+        <h2>What leaves your device</h2>
+        <ul>
+          <li><strong>GitHub.</strong> When you explore a repository, its public history and files are requested from GitHub, either directly or through our server. GitHub’s own privacy statement applies to those requests.</li>
+          <li><strong>Our server.</strong> The repository name and, in the chat, your question are sent to our server to be answered. Your questions are not saved. The server may keep a temporary copy of a public repository so the next visit loads faster. To stop abuse, the server briefly counts AI requests per IP address in memory; nothing is written to disk.</li>
+          <li><strong>AI provider (optional).</strong> If AI answers are switched on and you tick “Let AI phrase answers”, your question and short extracts from the repository are sent to the AI provider we configured. Nothing about your account is included.</li>
+          <li><strong>Hosting and fonts.</strong> Our host (Vercel) keeps standard server logs, and fonts load from Google Fonts. Both can see your IP address as part of normal web traffic.</li>
+        </ul>
+
+        <h2>Private repositories</h2>
+        <p>RepoLens only reads public repositories. Don’t paste links to private code you aren’t allowed to share.</p>
+
+        <h2>Children</h2>
+        <p>RepoLens is made for students. If you are under 13, please use it with a parent or teacher. We don’t knowingly collect anything from anyone, because account data never leaves the browser.</p>
+
+        <h2>Questions or changes</h2>
+        <p>If this policy changes, we’ll update the date above. Contact us through GitHub at <a href="https://github.com/muntahaaatir" rel="noopener">@muntahaaatir</a>.</p>
+      </article>
+
+      <article class="info-panel prose" id="cookies" role="tabpanel" aria-labelledby="tab-cookies" hidden>
+        <h1>Cookies and data storage</h1>
+        <p class="lede">RepoLens sets no cookies. It saves a few things in your browser’s local storage so the app remembers you.</p>
+        <p class="muted small">Last updated 8 December 2026.</p>
+        <h2>What we store, and where</h2>
+        <table class="info-table">
+          <thead><tr><th scope="col">What</th><th scope="col">Where it is kept</th><th scope="col">Why</th></tr></thead>
+          <tbody>
+            <tr><td>Your name, email and role</td><td>Your browser’s local storage</td><td>To show your dashboard and tailor suggestions</td></tr>
+            <tr><td>Your password</td><td>Your browser, only as a salted hash (PBKDF2, 210,000 rounds). The password itself is never saved.</td><td>To let you log in again</td></tr>
+            <tr><td>Saved repos, lesson progress and classes</td><td>Your browser’s local storage</td><td>So you can continue where you left off</td></tr>
+            <tr><td>A GitHub token, if you add one</td><td>Your browser’s local storage</td><td>To raise GitHub’s request limit when the app runs without its server</td></tr>
+            <tr><td>Light or dark theme, and language</td><td>Your browser’s local storage</td><td>To remember your choices</td></tr>
+            <tr><td>Classes, quizzes and quiz results (Teacher Studio)</td><td>Your browser’s local storage</td><td>So teachers can see their class’s progress. In this prototype students and teacher must use the same browser.</td></tr>
+          </tbody>
+        </table>
+        <p>Because all of this stays in your browser, it does not follow you to other devices, and clearing your browser data deletes it. You can also delete your account and everything saved with it from <a href="account.html">your account page</a>.</p>
+
+        <h2>Why there is no cookie banner</h2>
+        <p>RepoLens does not set any cookies. We use your browser’s local storage instead, only for the items in the table above. There are no advertising, analytics or tracking cookies, so there is nothing to accept or reject.</p>
+
+        <h2>How to clear it</h2>
+        <p>Delete your account from <a href="account.html">your dashboard</a>, or clear this site’s data in your browser settings. Either way, nothing is left on our side.</p>
+      </article>
+
+      <article class="info-panel prose" id="terms" role="tabpanel" aria-labelledby="tab-terms" hidden>
+        <h1>Terms of use</h1>
+        <p class="lede">By using RepoLens you agree to these terms. They’re short because the product is simple and free.</p>
+        <p class="muted small">Last updated 8 December 2026.</p>
+
+        <h2>1. What RepoLens is</h2>
+        <p>RepoLens is a free, educational prototype built by students. It reads public GitHub repositories and explains their history. Features may change or stop working without notice.</p>
+
+        <h2>2. Your account</h2>
+        <p>Your account is stored in your browser. You are responsible for keeping your device and password safe. If you forget your password we cannot reset it, because we never receive it.</p>
+
+        <h2>3. Using it fairly</h2>
+        <ul>
+          <li>Only analyse repositories you are allowed to read, and follow GitHub’s Terms of Service.</li>
+          <li>Don’t try to overload, break into or misuse the service or our server.</li>
+          <li>Don’t use RepoLens to copy someone else’s work and present it as your own.</li>
+        </ul>
+
+        <h2>4. Answers can be wrong</h2>
+        <p>Explanations, chat answers and grades are generated automatically from commit messages and code. We link the evidence so you can check it, but we can’t guarantee every answer is correct. Teachers should review any grade before using it.</p>
+
+        <h2>5. Content belongs to its owners</h2>
+        <p>Code and history shown in RepoLens belong to the authors of each repository and remain under their licences. RepoLens is not affiliated with or endorsed by GitHub.</p>
+
+        <h2>6. No warranty</h2>
+        <p>RepoLens is provided as it is, without any warranty. To the extent the law allows, Team Scubatronics is not responsible for losses caused by using it.</p>
+
+        <h2>7. Changes</h2>
+        <p>We may update these terms. The date above will always show the latest version.</p>
+      </article>
+    </div>
+  </main>
+
+  <footer id="site-footer"></footer>
+</body>
+</html>

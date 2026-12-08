@@ -1,4 +1,4 @@
-/** Gitwise — analysis: commit graph, explanations, dependency map, NLP chatbot, insights, Git lessons, grading. No screen code, so it is unit-tested. */
+/** RepoLens — analysis: commit graph, explanations, dependency map, NLP chatbot, insights, Git lessons, grading. No screen code, so it is unit-tested. */
 
 // ===== graph =====
 /** Build lookup structures for a list of commits. */
@@ -695,7 +695,7 @@ export const LANG_BY_EXT = {
   py: 'py', pyi: 'py',
   java: 'java', kt: 'kotlin', kts: 'kotlin', scala: 'kotlin', groovy: 'kotlin',
   cs: 'cs', go: 'go', rs: 'rust', php: 'php', rb: 'ruby',
-  c: 'c', h: 'c', cc: 'c', cpp: 'c', cxx: 'c', hpp: 'c', hh: 'c', hxx: 'c', m: 'c', mm: 'c',
+  c: 'c', h: 'c', ino: 'c', cc: 'c', cpp: 'c', cxx: 'c', hpp: 'c', hh: 'c', hxx: 'c', m: 'c', mm: 'c',
   css: 'css', scss: 'css', sass: 'css', less: 'css',
   html: 'html', htm: 'html',
 };
@@ -2113,7 +2113,7 @@ export function findEntryPoints(deps, contents) {
 }
 
 /**
- * "Start here" plan for a newcomer. Every step points at real files or commits.
+ * Reading plan for a newcomer. Every step points at real files or commits.
  * @returns {Array<{title:string, text:string, files?:string[], commits?:string[]}>}
  */
 export function learningPath({ tree, deps, contents, commits, order, bySha, commitFiles }) {
@@ -2578,17 +2578,17 @@ export function createChatEngine(kb) {
 
   async function answerOverview() {
     const deps = kb.deps || (await kb.ensureDeps().catch(() => null));
-    const exts = new Map();
-    for (const t of kb.snap.tree) { const e = (t.path.match(/\.(\w+)$/) || [])[1]; if (e) exts.set(e, (exts.get(e) || 0) + 1); }
+    const prof = kb.profile || (kb.ensureProfile ? await kb.ensureProfile().catch(() => null) : null);
     const sorted = [...kb.order].sort(byDateAsc);
     const people = contributors(kb.order, kb.commitFiles || {});
-    const readme = kb.snap.tree.find((t) => /^readme\.md$/i.test(t.path));
-    const readmeText = readme && kb.contents?.[readme.path];
-    const intro = readmeText ? readmeText.replace(/<[^>]+>/g, '').split('\n').map((s) => s.trim()).filter((s) => s && !/^(#|!\[|\[!|---|```|\|)/.test(s))[0] : null;
     const out = [`**${kb.snap.repo.fullName}**${kb.snap.repo.description ? ` — ${kb.snap.repo.description}` : ''}`];
-    if (intro) out.push(`The README begins: “${intro.slice(0, 220)}${intro.length > 220 ? '…' : ''}” (${f(readme.path)})`);
-    out.push(`It has ${plural(kb.snap.tree.length, 'file')}, mostly ${[...exts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([e, k]) => `.${e} (${k})`).join(', ')}. History: ${plural(kb.order.length, 'commit')} by ${plural(people.length, 'person', 'people')} from ${date(sorted[0].authorDate)} to ${date(sorted.at(-1).authorDate)}.`);
-    if (deps) out.push(`Modules:\n${deps.modules.filter((x) => x.codeFiles).slice(0, 8).map((x) => `- ${m(x.id)} — ${x.summary}`).join('\n')}`);
+    if (prof?.purpose.readmeIntro) out.push(`The README says: “${prof.purpose.readmeIntro.slice(0, 260)}${prof.purpose.readmeIntro.length > 260 ? '…' : ''}” (${f(prof.docs.readmePath)})`);
+    if (prof) out.push(prof.purpose.summary);
+    if (prof?.stack.length) out.push(`**Tech stack:** ${prof.stack.filter((x) => x.kind !== 'Runtime').slice(0, 8).map((x) => x.name).join(', ')}.`);
+    if (prof?.mix.languages.length) out.push(`**Languages:** ${prof.mix.languages.slice(0, 4).map((l) => `${l.name} ${l.percent.toFixed(0)}%`).join(', ')}.`);
+    if (prof?.entries.length) out.push(`**Where it starts:** ${prof.entries.slice(0, 3).map((e) => `${f(e.path)} (${e.why.toLowerCase()})`).join('; ')}.`);
+    out.push(`**History:** ${plural(kb.order.length, 'commit')} by ${plural(people.length, 'person', 'people')} from ${date(sorted[0].authorDate)} to ${date(sorted.at(-1).authorDate)}.`);
+    if (deps) out.push(`**Modules:**\n${deps.modules.filter((x) => x.codeFiles).slice(0, 8).map((x) => `- ${m(x.id)} — ${x.summary}`).join('\n')}`);
     return out.join('\n\n');
   }
 
@@ -2615,7 +2615,7 @@ export function createChatEngine(kb) {
     const mod = kb.deps?.modules.find((x) => x.codeFiles && x.id) || null;
     const file = kb.snap.tree.find((t) => /\.(js|jsx|ts|tsx|py|java)$/.test(t.path));
     return [
-      'I answer questions using this repository’s real history and code, and I show the commits and files behind every answer. Try:',
+      'Hi, I’m **Iris**, the RepoLens assistant. I answer from this repository’s real history and code, and I link the commits and files behind every answer. Try:',
       `- “What changed in ${kb.order[0].sha.slice(0, 7)}?”`,
       file ? `- “Who changed ${file.path.split('/').pop()}?” or “When was ${file.path.split('/').pop()} added?”` : '',
       mod ? `- “What does ${mod.label} depend on?”` : '',
@@ -2818,6 +2818,554 @@ export function buildKnowledge(snap, client) {
     return depsJob;
   };
 
+  /** README and manifest files for the Snapshot tab (a handful of small files). */
+  let profileJob = null;
+  kb.ensureProfile = async () => {
+    if (!profileJob) {
+      profileJob = (async () => {
+        const wanted = snapshotFiles(snap.tree).filter((p) => !(kb.contents && p in kb.contents));
+        const got = wanted.length ? (await client.sources(wanted)).files : {};
+        const contents = { ...got };
+        for (const p of snapshotFiles(snap.tree)) if (kb.contents?.[p] != null) contents[p] = kb.contents[p];
+        const stack = detectStack(snap.tree, contents);
+        kb.profile = {
+          contents,
+          stack,
+          stats: repoStats(snap, order),
+          mix: languageMix(snap.tree),
+          config: configFiles(snap.tree),
+          docs: docsHealth(snap.tree, contents),
+          entries: entryPoints(snap.tree, contents),
+          purpose: purposeOf({ repo: snap.repo, tree: snap.tree, contents, stack }),
+        };
+        return kb.profile;
+      })().catch((e) => { profileJob = null; throw e; });
+    }
+    return profileJob;
+  };
+
+  /** Time Machine: the file tree at any commit (cached). */
+  const treeCache = new Map();
+  kb.treeAt = (sha) => {
+    if (!client.treeAt) return Promise.reject(new Error('Not available in this mode.'));
+    if (!treeCache.has(sha)) {
+      const p = client.treeAt(sha);
+      treeCache.set(sha, p);
+      p.catch(() => treeCache.delete(sha));
+    }
+    return treeCache.get(sha);
+  };
+
   kb.chat = createChatEngine(kb);
   return kb;
+}
+
+// ===== repo-profile =====
+// Snapshot, Purpose Finder, Stack Detector, Language Mix, Entry Points, Config Guide,
+// Docs Health, Project Story, Feature Finder, File Story and Change Size.
+// Pure functions: they only read the snapshot, so they are unit-tested in test.js.
+
+const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
+const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
+
+/** Display language for the Language Mix (wider than the import parsers). */
+const MIX_LANG = {
+  js: 'JavaScript', jsx: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript', ts: 'TypeScript', tsx: 'TypeScript',
+  vue: 'Vue', svelte: 'Svelte', astro: 'Astro', py: 'Python', ipynb: 'Jupyter Notebook', java: 'Java', kt: 'Kotlin',
+  scala: 'Scala', cs: 'C#', go: 'Go', rs: 'Rust', php: 'PHP', rb: 'Ruby', swift: 'Swift', dart: 'Dart',
+  c: 'C', h: 'C/C++ header', cpp: 'C++', cc: 'C++', cxx: 'C++', hpp: 'C/C++ header', ino: 'Arduino',
+  css: 'CSS', scss: 'SCSS', sass: 'Sass', less: 'Less', html: 'HTML', htm: 'HTML', sh: 'Shell', bash: 'Shell',
+  ps1: 'PowerShell', bat: 'Batch', sql: 'SQL', r: 'R', m: 'MATLAB/Objective-C', lua: 'Lua', ejs: 'EJS', hbs: 'Handlebars',
+  pug: 'Pug', json: 'JSON', yml: 'YAML', yaml: 'YAML', toml: 'TOML', xml: 'XML', md: 'Markdown', mdx: 'MDX',
+};
+const DATA_LANGS = new Set(['JSON', 'YAML', 'TOML', 'XML', 'Markdown', 'MDX']);
+
+/** Repository Snapshot numbers. */
+export function repoStats(snap, order) {
+  const tree = snap.tree || [];
+  const folders = new Set();
+  for (const f of tree) { let d = dirOf(f.path); while (d) { folders.add(d); d = dirOf(d); } }
+  const people = new Map();
+  for (const c of order) {
+    const key = (c.author.email || c.author.name).toLowerCase();
+    if (!people.has(key)) people.set(key, c.author.name);
+  }
+  const times = order.map((c) => Date.parse(c.authorDate)).filter(Number.isFinite);
+  return {
+    files: tree.length,
+    folders: folders.size,
+    bytes: tree.reduce((s, f) => s + (f.size || 0), 0),
+    commits: order.length,
+    merges: order.filter((c) => c.parents.length > 1).length,
+    branches: snap.branches.length,
+    tags: (snap.tags || []).length,
+    contributors: new Set(people.values()).size,
+    first: times.length ? new Date(Math.min(...times)).toISOString() : null,
+    last: times.length ? new Date(Math.max(...times)).toISOString() : null,
+  };
+}
+
+/** Language Mix: share of bytes per language (code and markup; data files listed separately). */
+export function languageMix(tree) {
+  const by = new Map();
+  for (const f of tree) {
+    if (isIgnoredPath(f.path)) continue;
+    const lang = MIX_LANG[extOf(f.path)];
+    if (!lang) continue;
+    const e = by.get(lang) || { name: lang, bytes: 0, files: 0, data: DATA_LANGS.has(lang) };
+    e.bytes += f.size || 1;
+    e.files++;
+    by.set(lang, e);
+  }
+  const all = [...by.values()];
+  const code = all.filter((x) => !x.data);
+  const total = code.reduce((s, x) => s + x.bytes, 0) || 1;
+  const languages = code.map((x) => ({ ...x, percent: (x.bytes / total) * 100 })).sort((a, b) => b.bytes - a.bytes);
+  return { languages, data: all.filter((x) => x.data).sort((a, b) => b.files - a.files) };
+}
+
+/** Small files worth reading for the Snapshot (README, manifests, a few Arduino sketches). */
+export function snapshotFiles(tree) {
+  const want = [];
+  const docs = tree.filter((f) => /^readme(\.[a-z]+)?$/i.test(baseOf(f.path)) && !isIgnoredPath(f.path))
+    .sort((a, b) => a.path.split('/').length - b.path.split('/').length).slice(0, 3);
+  want.push(...docs.map((f) => f.path));
+  const MANIFEST = /(^|\/)(package\.json|requirements\.txt|pyproject\.toml|Pipfile|setup\.py|pom\.xml|build\.gradle(\.kts)?|go\.mod|Cargo\.toml|composer\.json|Gemfile|platformio\.ini|pubspec\.yaml|library\.properties)$/;
+  want.push(...tree.filter((f) => MANIFEST.test(f.path) && !isIgnoredPath(f.path) && (f.size || 0) < 200_000).slice(0, 12).map((f) => f.path));
+  want.push(...tree.filter((f) => /\.(ino|cpp|c)$/i.test(f.path) && !isIgnoredPath(f.path) && (f.size || 0) < 100_000).slice(0, 6).map((f) => f.path));
+  return [...new Set(want)];
+}
+
+// name: [label, kind]
+const KNOWN_LIBS = {
+  react: ['React', 'Front-end framework'], 'react-dom': null, next: ['Next.js', 'Full-stack framework'], vue: ['Vue', 'Front-end framework'],
+  nuxt: ['Nuxt', 'Full-stack framework'], svelte: ['Svelte', 'Front-end framework'], '@sveltejs/kit': ['SvelteKit', 'Full-stack framework'],
+  '@angular/core': ['Angular', 'Front-end framework'], 'solid-js': ['Solid', 'Front-end framework'], astro: ['Astro', 'Static site framework'],
+  express: ['Express', 'Back-end framework'], fastify: ['Fastify', 'Back-end framework'], koa: ['Koa', 'Back-end framework'],
+  hono: ['Hono', 'Back-end framework'], '@nestjs/core': ['NestJS', 'Back-end framework'], 'socket.io': ['Socket.IO', 'Real-time'],
+  mongoose: ['Mongoose (MongoDB)', 'Database'], mongodb: ['MongoDB driver', 'Database'], pg: ['PostgreSQL driver', 'Database'],
+  mysql2: ['MySQL driver', 'Database'], prisma: ['Prisma', 'Database'], '@prisma/client': ['Prisma', 'Database'], 'drizzle-orm': ['Drizzle ORM', 'Database'],
+  sequelize: ['Sequelize', 'Database'], firebase: ['Firebase', 'Backend service'], '@supabase/supabase-js': ['Supabase', 'Backend service'],
+  '@upstash/redis': ['Upstash Redis', 'Database'], tailwindcss: ['Tailwind CSS', 'Styling'], bootstrap: ['Bootstrap', 'Styling'],
+  'styled-components': ['styled-components', 'Styling'], '@mui/material': ['Material UI', 'UI components'], 'framer-motion': ['Framer Motion', 'Animation'],
+  axios: ['Axios', 'HTTP client'], 'react-router-dom': ['React Router', 'Routing'], redux: ['Redux', 'State'], '@reduxjs/toolkit': ['Redux Toolkit', 'State'],
+  zustand: ['Zustand', 'State'], '@tanstack/react-query': ['TanStack Query', 'Data fetching'], zod: ['Zod', 'Validation'],
+  vite: ['Vite', 'Build tool'], webpack: ['webpack', 'Build tool'], typescript: ['TypeScript', 'Language'], jest: ['Jest', 'Testing'],
+  vitest: ['Vitest', 'Testing'], mocha: ['Mocha', 'Testing'], '@playwright/test': ['Playwright', 'Testing'], cypress: ['Cypress', 'Testing'],
+  eslint: ['ESLint', 'Code quality'], prettier: ['Prettier', 'Code quality'], nodemon: ['nodemon', 'Dev tool'], dotenv: ['dotenv', 'Configuration'],
+  cors: ['cors', 'Back-end middleware'], jsonwebtoken: ['JSON Web Tokens', 'Authentication'], bcrypt: ['bcrypt', 'Authentication'], bcryptjs: ['bcrypt', 'Authentication'],
+  'next-auth': ['NextAuth', 'Authentication'], '@clerk/nextjs': ['Clerk', 'Authentication'], 'three': ['three.js', '3D graphics'], 'chart.js': ['Chart.js', 'Charts'],
+  'd3': ['D3', 'Charts'], electron: ['Electron', 'Desktop app'], 'react-native': ['React Native', 'Mobile app'], expo: ['Expo', 'Mobile app'],
+  notistack: ['notistack', 'UI components'], 'react-icons': ['React Icons', 'UI components'],
+};
+const KNOWN_PY = {
+  django: ['Django', 'Back-end framework'], flask: ['Flask', 'Back-end framework'], fastapi: ['FastAPI', 'Back-end framework'],
+  streamlit: ['Streamlit', 'Data app'], numpy: ['NumPy', 'Data science'], pandas: ['pandas', 'Data science'], matplotlib: ['Matplotlib', 'Charts'],
+  scikit_learn: ['scikit-learn', 'Machine learning'], 'scikit-learn': ['scikit-learn', 'Machine learning'], torch: ['PyTorch', 'Machine learning'],
+  tensorflow: ['TensorFlow', 'Machine learning'], opencv_python: ['OpenCV', 'Computer vision'], 'opencv-python': ['OpenCV', 'Computer vision'],
+  requests: ['Requests', 'HTTP client'], sqlalchemy: ['SQLAlchemy', 'Database'], pytest: ['pytest', 'Testing'], pygame: ['Pygame', 'Games'],
+  gitpython: ['GitPython', 'Git'], 'google-genai': ['Google Gen AI', 'AI'], openai: ['OpenAI SDK', 'AI'], anthropic: ['Anthropic SDK', 'AI'],
+  pyserial: ['pySerial', 'Hardware'], 'rpi.gpio': ['RPi.GPIO', 'Hardware'], micropython: ['MicroPython', 'Hardware'],
+};
+const ARDUINO_LIBS = { 'Servo.h': 'Servo', 'Wire.h': 'Wire (I2C)', 'SPI.h': 'SPI', 'LiquidCrystal.h': 'LiquidCrystal (LCD)', 'LiquidCrystal_I2C.h': 'LCD over I2C',
+  'SoftwareSerial.h': 'SoftwareSerial', 'DHT.h': 'DHT sensor', 'Adafruit_SSD1306.h': 'SSD1306 OLED', 'Adafruit_GFX.h': 'Adafruit GFX', 'NewPing.h': 'NewPing (ultrasonic)',
+  'WiFi.h': 'Wi-Fi', 'ESP8266WiFi.h': 'ESP8266 Wi-Fi', 'Adafruit_NeoPixel.h': 'NeoPixel LEDs', 'SD.h': 'SD card', 'IRremote.h': 'IR remote', 'Stepper.h': 'Stepper motor',
+  'AFMotor.h': 'Adafruit Motor Shield', 'RF24.h': 'nRF24 radio', 'LoRa.h': 'LoRa radio', 'TinyGPS++.h': 'GPS', 'MPU6050.h': 'MPU6050 IMU', 'Adafruit_BMP280.h': 'BMP280 sensor' };
+
+const TOOL_FILES = [
+  [/(^|\/)Dockerfile$|(^|\/)docker-compose\.ya?ml$/i, 'Docker', 'Deployment'],
+  [/(^|\/)vercel\.json$/, 'Vercel', 'Hosting'], [/(^|\/)netlify\.toml$/, 'Netlify', 'Hosting'],
+  [/^\.github\/workflows\//, 'GitHub Actions', 'Automation'], [/(^|\/)tailwind\.config\./, 'Tailwind CSS', 'Styling'],
+  [/(^|\/)vite\.config\./, 'Vite', 'Build tool'], [/(^|\/)next\.config\./, 'Next.js', 'Full-stack framework'],
+  [/(^|\/)platformio\.ini$/, 'PlatformIO', 'Hardware'], [/\.ino$/i, 'Arduino', 'Hardware'], [/(^|\/)manage\.py$/, 'Django', 'Back-end framework'],
+  [/\.ipynb$/, 'Jupyter', 'Data science'], [/(^|\/)turbo\.json$/, 'Turborepo', 'Monorepo'], [/(^|\/)pnpm-workspace\.yaml$/, 'pnpm workspaces', 'Monorepo'],
+  [/\.(kicad_pcb|kicad_sch|sch|brd)$/i, 'PCB design files', 'Hardware'], [/\.(stl|step|f3d)$/i, '3D/CAD models', 'Hardware'],
+];
+
+/** Stack Detector: frameworks, libraries and tools, each with the file that proves it. */
+export function detectStack(tree, contents = {}) {
+  const found = new Map();
+  const add = (name, kind, evidence) => { if (!found.has(name)) found.set(name, { name, kind, evidence }); };
+  for (const f of tree) {
+    if (isIgnoredPath(f.path)) continue;
+    for (const [re, name, kind] of TOOL_FILES) if (re.test(f.path)) add(name, kind, f.path);
+  }
+  for (const [path, text] of Object.entries(contents)) {
+    const base = baseOf(path);
+    if (base === 'package.json') {
+      let pkg; try { pkg = JSON.parse(text); } catch { continue; }
+      for (const dep of Object.keys({ ...pkg.dependencies, ...pkg.devDependencies, ...pkg.peerDependencies })) {
+        const k = KNOWN_LIBS[dep];
+        if (k) add(k[0], k[1], path);
+      }
+      add('Node.js / npm', 'Runtime', path);
+    } else if (/^(requirements\.txt|Pipfile|pyproject\.toml|setup\.py)$/.test(base)) {
+      for (const m of text.matchAll(/^[\s"']*([A-Za-z0-9_.\-]+)/gm)) {
+        const k = KNOWN_PY[m[1].toLowerCase()];
+        if (k) add(k[0], k[1], path);
+      }
+      add('Python packages', 'Runtime', path);
+    } else if (base === 'go.mod') add('Go modules', 'Runtime', path);
+    else if (base === 'Cargo.toml') add('Cargo (Rust)', 'Runtime', path);
+    else if (base === 'composer.json') { add('Composer (PHP)', 'Runtime', path); if (/laravel\/framework/.test(text)) add('Laravel', 'Back-end framework', path); }
+    else if (base === 'Gemfile') { add('Bundler (Ruby)', 'Runtime', path); if (/['"]rails['"]/.test(text)) add('Ruby on Rails', 'Back-end framework', path); }
+    else if (/^(pom\.xml|build\.gradle(\.kts)?)$/.test(base)) { add(base === 'pom.xml' ? 'Maven' : 'Gradle', 'Build tool', path); if (/spring-boot/.test(text)) add('Spring Boot', 'Back-end framework', path); if (/com\.android/.test(text)) add('Android', 'Mobile app', path); }
+    else if (base === 'pubspec.yaml') add('Flutter / Dart', 'Mobile app', path);
+    if (/\.(ino|cpp|c|h)$/i.test(path)) {
+      for (const m of text.matchAll(/#include\s*[<"]([\w+.\/]+)[>"]/g)) {
+        const lib = ARDUINO_LIBS[baseOf(m[1])];
+        if (lib) add(lib, 'Hardware library', path);
+      }
+    }
+  }
+  const order = ['Full-stack framework', 'Front-end framework', 'Back-end framework', 'Mobile app', 'Desktop app', 'Hardware', 'Database', 'Backend service', 'Styling', 'UI components', 'Runtime', 'Language'];
+  const rank = (k) => { const i = order.indexOf(k); return i < 0 ? 99 : i; };
+  return [...found.values()].sort((a, b) => rank(a.kind) - rank(b.kind) || a.name.localeCompare(b.name));
+}
+
+const CONFIG_GUIDE = [
+  [/(^|\/)package\.json$/, 'Lists the npm packages this project needs and the commands to run it (scripts).'],
+  [/(^|\/)(requirements\.txt|Pipfile|pyproject\.toml)$/, 'Lists the Python packages this project needs.'],
+  [/(^|\/)\.env\.(example|sample|template)$/, 'Shows which secret settings (API keys, passwords) you must provide. Copy it to .env.'],
+  [/(^|\/)\.gitignore$/, 'Tells Git which files never to commit, such as dependencies and secrets.'],
+  [/(^|\/)tsconfig[\w.-]*\.json$/, 'TypeScript compiler settings and path aliases.'],
+  [/(^|\/)(vite|webpack|rollup|next|nuxt|svelte|astro)\.config\.\w+$/, 'Settings for the build tool or framework.'],
+  [/(^|\/)(tailwind|postcss)\.config\.\w+$/, 'Styling configuration.'],
+  [/(^|\/)\.?eslint(rc)?[\w.]*$|eslint\.config\.\w+$/, 'Code-style rules checked by ESLint.'],
+  [/(^|\/)\.prettierrc[\w.]*$/, 'Formatting rules used by Prettier.'],
+  [/(^|\/)vercel\.json$/, 'How the project is deployed on Vercel (routes, headers, functions).'],
+  [/(^|\/)netlify\.toml$/, 'How the project is deployed on Netlify.'],
+  [/(^|\/)Dockerfile$/, 'Recipe for building a Docker container image of the app.'],
+  [/(^|\/)docker-compose\.ya?ml$/, 'Starts several containers together (for example app plus database).'],
+  [/^\.github\/workflows\/.+\.ya?ml$/, 'GitHub Actions automation that runs on pushes or pull requests.'],
+  [/(^|\/)platformio\.ini$/, 'Board, framework and libraries for a PlatformIO hardware project.'],
+  [/(^|\/)(pom\.xml|build\.gradle(\.kts)?)$/, 'Java/Kotlin build settings and dependencies.'],
+  [/(^|\/)(go\.mod|Cargo\.toml|composer\.json|Gemfile)$/, 'Dependencies for this language’s package manager.'],
+  [/(^|\/)(turbo\.json|pnpm-workspace\.yaml|lerna\.json|nx\.json)$/, 'Monorepo setup: how the packages are built together.'],
+  [/(^|\/)\.(nvmrc|node-version|python-version|tool-versions)$/, 'The exact runtime version the project expects.'],
+  [/(^|\/)\.editorconfig$/, 'Editor settings such as indentation, shared by the team.'],
+  [/(^|\/)(jest|vitest|playwright|cypress)\.config\.\w+$/, 'Settings for the test runner.'],
+];
+
+/** Config Guide: important configuration files with a one-line explanation. */
+export function configFiles(tree) {
+  const out = [];
+  for (const f of tree) {
+    if (isIgnoredPath(f.path) || f.path.split('/').length > 4) continue;
+    const hit = CONFIG_GUIDE.find(([re]) => re.test(f.path));
+    if (hit) out.push({ path: f.path, what: hit[1] });
+  }
+  return out.sort((a, b) => a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path)).slice(0, 40);
+}
+
+/** Docs Health: which documentation exists, with a score out of 100. */
+export function docsHealth(tree, contents = {}) {
+  const has = (re) => tree.find((f) => re.test(f.path) && !isIgnoredPath(f.path))?.path || null;
+  const readmePath = tree.filter((f) => /^readme(\.[a-z]+)?$/i.test(f.path)).map((f) => f.path)[0] || null;
+  const readme = readmePath ? contents[readmePath] || '' : '';
+  const words = readme.replace(/<[^>]+>|!\[[^\]]*\]\([^)]*\)|[#>*_`|-]/g, ' ').split(/\s+/).filter(Boolean).length;
+  const section = (re) => re.test(readme);
+  const checks = [
+    { id: 'readme', label: 'README at the top level', ok: !!readmePath, weight: 25, evidence: readmePath, tip: 'Add a README.md that says what the project does.' },
+    { id: 'readme-length', label: 'README explains the project (150+ words)', ok: words >= 150, weight: 10, evidence: readmePath ? `${words} words` : null, tip: 'Describe the purpose, features and screenshots.' },
+    { id: 'install', label: 'Setup or install steps', ok: section(/#+\s*(install|setup|getting started|quick ?start|how to run|usage|run)/i) || /npm (install|i)\b|pip install|git clone/i.test(readme), weight: 15, tip: 'Add a “Getting started” section with the exact commands.' },
+    { id: 'license', label: 'Licence file', ok: !!has(/(^|\/)(LICEN[CS]E|COPYING)(\.\w+)?$/i), weight: 10, evidence: has(/(^|\/)(LICEN[CS]E|COPYING)(\.\w+)?$/i), tip: 'Add a LICENSE so others know how they may use the code.' },
+    { id: 'gitignore', label: '.gitignore', ok: !!has(/(^|\/)\.gitignore$/), weight: 10, evidence: has(/(^|\/)\.gitignore$/), tip: 'Ignore node_modules, build output and .env files.' },
+    { id: 'env', label: 'Example settings file (.env.example)', ok: !!has(/(^|\/)\.env\.(example|sample|template)$/), weight: 5, evidence: has(/(^|\/)\.env\.(example|sample|template)$/), tip: 'List required secrets without their values.' },
+    { id: 'contributing', label: 'Contributing guide', ok: !!has(/(^|\/)CONTRIBUTING(\.\w+)?$/i), weight: 5, evidence: has(/(^|\/)CONTRIBUTING(\.\w+)?$/i), tip: 'Explain how others can help.' },
+    { id: 'changelog', label: 'Changelog or releases notes', ok: !!has(/(^|\/)(CHANGELOG|HISTORY|RELEASES)(\.\w+)?$/i), weight: 5, evidence: has(/(^|\/)(CHANGELOG|HISTORY|RELEASES)(\.\w+)?$/i), tip: 'Record what changed in each version.' },
+    { id: 'docs', label: 'Docs folder or wiki pages', ok: !!has(/^docs?\//i), weight: 5, evidence: has(/^docs?\//i), tip: 'Longer guides can live in a docs/ folder.' },
+    { id: 'tests', label: 'Tests', ok: !!has(/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$/i), weight: 5, evidence: has(/(^|\/)(tests?|__tests__|spec)\/|\.(test|spec)\.\w+$|(^|\/)test_\w+\.py$/i), tip: 'Tests show the project works and keep it working.' },
+    { id: 'ci', label: 'Automated checks (CI)', ok: !!has(/^\.github\/workflows\//), weight: 5, evidence: has(/^\.github\/workflows\//), tip: 'A GitHub Actions workflow can run tests on every push.' },
+  ];
+  const total = checks.reduce((s, c) => s + c.weight, 0);
+  const score = Math.round((checks.filter((c) => c.ok).reduce((s, c) => s + c.weight, 0) / total) * 100);
+  return { score, grade: score >= 80 ? 'Well documented' : score >= 55 ? 'Partly documented' : score >= 30 ? 'Thin documentation' : 'Barely documented', checks, readmePath, readmeWords: words };
+}
+
+const ENTRY_RULES = [
+  [/^(src\/)?(index|main|app|server)\.(m?js|ts)$/i, 'Common start file for a Node.js app', 9],
+  [/(^|\/)(server|app|index)\.(m?js|ts)$/i, 'Likely starts a server or app', 6],
+  [/(^|\/)src\/(main|index)\.(jsx?|tsx?)$/i, 'Front-end entry: mounts the app into the page', 8],
+  [/(^|\/)src\/App\.(jsx?|tsx?|vue|svelte)$/i, 'Root component of the user interface', 7],
+  [/(^|\/)app\/(page|layout)\.(jsx?|tsx?)$/i, 'Next.js app router: first page and layout', 8],
+  [/(^|\/)pages\/(index|_app)\.(jsx?|tsx?)$/i, 'Next.js pages router: home page / app wrapper', 7],
+  [/^index\.html?$/i, 'The page a browser opens first', 8],
+  [/^[\w-]+\/index\.html?$/i, 'The HTML page the front end is loaded into', 6],
+  [/(^|\/)(main|app|__main__|run|manage)\.py$/i, 'Start file for a Python program', 8],
+  [/\.ino$/i, 'Arduino sketch: setup() runs once, loop() forever', 9],
+  [/(^|\/)src\/main\.(cpp|c)$/i, 'Firmware entry (PlatformIO)', 8],
+  [/(^|\/)main\.go$/i, 'Go program entry (package main)', 8],
+  [/(^|\/)src\/main\.rs$/i, 'Rust binary entry', 8],
+  [/(^|\/)Program\.cs$/i, '.NET program entry', 8],
+  [/(^|\/)(Main|Application)\.java$/i, 'Java application entry', 7],
+  [/(^|\/)lib\/main\.dart$/i, 'Flutter app entry', 8],
+];
+
+/** Entry Points: where the program most likely starts, with the reason. */
+export function entryPoints(tree, contents = {}) {
+  const out = new Map();
+  const add = (path, why, score) => { if (!out.has(path) || out.get(path).score < score) out.set(path, { path, why, score }); };
+  const paths = new Set(tree.map((f) => f.path));
+  for (const f of tree) {
+    if (isIgnoredPath(f.path) || /(^|\/)(tests?|__tests__|examples?|docs?)\//i.test(f.path)) continue;
+    for (const [re, why, score] of ENTRY_RULES) if (re.test(f.path)) { add(f.path, why, score - f.path.split('/').length * 0.3); break; }
+  }
+  for (const [path, text] of Object.entries(contents)) {
+    if (baseOf(path) !== 'package.json') continue;
+    let pkg; try { pkg = JSON.parse(text); } catch { continue; }
+    const dir = dirOf(path);
+    const resolve = (p) => joinPath(dir, String(p).replace(/^\.\//, ''));
+    if (pkg.main && paths.has(resolve(pkg.main))) add(resolve(pkg.main), `“main” in ${path}`, 10);
+    const start = pkg.scripts?.start || pkg.scripts?.dev || '';
+    const m = start.match(/(?:node|nodemon|tsx|ts-node|bun)\s+([\w./-]+\.(?:m?js|ts))/);
+    if (m && paths.has(resolve(m[1]))) add(resolve(m[1]), `Run by “npm ${pkg.scripts?.start ? 'start' : 'run dev'}” in ${path}`, 11);
+  }
+  return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 8);
+}
+
+/** Plain text of a README: no badges, HTML, links or code blocks. */
+export function readmeText(md = '') {
+  return md.replace(/```[\s\S]*?```/g, ' ').replace(/<[^>]+>/g, ' ').replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^#+\s*/gm, '').replace(/[*_`>|]/g, '').replace(/[ \t]+/g, ' ');
+}
+
+/** Purpose Finder: what kind of project this is and what it is for. */
+export function purposeOf({ repo = {}, tree = [], contents = {}, stack = [] }) {
+  const readmePath = tree.filter((f) => /^readme(\.[a-z]+)?$/i.test(f.path)).map((f) => f.path)[0];
+  const paras = readmeText(contents[readmePath] || '').split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter((p) => p.length > 40 && !/^(table of contents|contents|license|installation)/i.test(p) && (p.match(/[a-z]/gi) || []).length > p.length * 0.5);
+  const kinds = new Set(stack.map((s) => s.kind));
+  const names = new Set(stack.map((s) => s.name));
+  const has = (re) => tree.some((f) => re.test(f.path) && !isIgnoredPath(f.path));
+  const signals = [];
+  let kind;
+  if (names.has('Arduino') || names.has('PlatformIO') || kinds.has('Hardware library')) { kind = 'an electronics / microcontroller project'; signals.push('Arduino or firmware files'); }
+  else if (kinds.has('Mobile app')) { kind = 'a mobile app'; signals.push('mobile framework in the dependencies'); }
+  else if (kinds.has('Full-stack framework')) { kind = 'a full-stack web app'; signals.push(`${stack.find((s) => s.kind === 'Full-stack framework').name} framework`); }
+  else if (kinds.has('Front-end framework') && kinds.has('Back-end framework')) { kind = 'a full-stack web app with a separate front end and back end'; signals.push('both front-end and back-end frameworks'); }
+  else if (kinds.has('Back-end framework')) { kind = 'a back-end server or API'; signals.push(`${stack.find((s) => s.kind === 'Back-end framework').name} server`); }
+  else if (kinds.has('Front-end framework')) { kind = 'a front-end web app'; signals.push(`${stack.find((s) => s.kind === 'Front-end framework').name} user interface`); }
+  else if (has(/\.ipynb$/)) { kind = 'a data science or notebook project'; signals.push('Jupyter notebooks'); }
+  else if (kinds.has('Monorepo')) { kind = 'a monorepo of several packages'; signals.push('workspace configuration'); }
+  else if (has(/\.html?$/i) && !has(/\.(py|java|go|rs|cs)$/)) { kind = 'a static website'; signals.push('HTML pages'); }
+  else if (has(/\.py$/)) { kind = 'a Python program'; signals.push('Python source files'); }
+  else kind = 'a software project';
+  if (kinds.has('Database')) signals.push(`stores data with ${stack.find((s) => s.kind === 'Database').name}`);
+  if (has(/(^|\/)(cli|bin)\//i)) signals.push('has a command-line tool');
+  const sentences = [];
+  if (repo.description) sentences.push(repo.description.trim().replace(/([^.!?])$/, '$1.'));
+  if (paras[0]) sentences.push(paras[0].length > 420 ? `${paras[0].slice(0, 400).replace(/\s\S*$/, '')}…` : paras[0]);
+  return { kind, signals, description: repo.description || null, readmeIntro: paras[0] || null, topics: repo.topics || [],
+    summary: `This looks like ${kind}${signals.length ? `: ${signals.join(', ')}` : ''}.` };
+}
+
+/** Change Size: total lines changed in a commit, with a label. */
+export function changeSize(files = []) {
+  const lines = files.reduce((s, f) => s + (f.additions || 0) + (f.deletions || 0), 0);
+  const label = !files.length ? 'unknown' : lines <= 10 ? 'tiny' : lines <= 60 ? 'small' : lines <= 300 ? 'medium' : lines <= 1500 ? 'large' : 'huge';
+  return { lines, files: files.length, label };
+}
+
+/** One plain-English line for any commit, from its message and changed files (no diff needed). */
+export function commitOneLiner(c, files) {
+  const cls = classifyMessage(c.message, c.parents.length);
+  const subject = cleanSubject(c.message, c.parents.length);
+  if (!files) return `${TYPE_INFO[cls.type].label}: ${subject}`;
+  const added = files.filter((f) => f.status === 'added').length;
+  const removed = files.filter((f) => f.status === 'removed').length;
+  const dirs = [...new Set(files.map((f) => dirOf(f.path) || 'the top level'))];
+  const where = dirs.length === 1 ? (dirs[0] === 'the top level' ? ' at the top level' : ` in ${dirs[0]}`) : dirs.length <= 3 ? ` in ${dirs.join(', ')}` : ` across ${dirs.length} folders`;
+  const parts = [];
+  if (added) parts.push(`adds ${added} file${added > 1 ? 's' : ''}`);
+  if (removed) parts.push(`removes ${removed}`);
+  const edited = files.length - added - removed;
+  if (edited) parts.push(`edits ${edited}${added || removed ? '' : ` file${edited > 1 ? 's' : ''}`}`);
+  const size = changeSize(files);
+  const what = parts.length ? `${parts.join(', ')}${where}` : 'no file changes';
+  return `${TYPE_INFO[cls.type].label}: ${subject.replace(/[.!]$/, '')}. ${what[0].toUpperCase()}${what.slice(1)} (${size.label}, ${size.lines} line${size.lines === 1 ? '' : 's'}).`.replace(/\.\. /, '. ');
+}
+
+const monthKey = (iso) => iso.slice(0, 7);
+const monthName = (key) => new Date(`${key}-01T00:00:00Z`).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
+/** Project Story: the history as chapters, oldest first, with how it began and what changed last. */
+export function projectStory(order, commitFiles = {}) {
+  const asc = [...order].sort((a, b) => Date.parse(a.authorDate) - Date.parse(b.authorDate));
+  if (!asc.length) return { chapters: [], origins: null, latest: [], biggest: [], months: [] };
+  const first = asc[0];
+  const day0 = Date.parse(first.authorDate);
+  const firstDay = asc.filter((c) => Date.parse(c.authorDate) - day0 < 86_400_000);
+  const firstFiles = [...new Set(firstDay.flatMap((c) => (commitFiles[c.sha] || []).filter((f) => f.status === 'added' && !isLockfile(f.path)).map((f) => f.path)))];
+  const origins = { commit: first, firstDay, files: firstFiles, authors: [...new Set(firstDay.map((c) => c.author.name))] };
+
+  // A chapter ends when a branch is merged, after a quiet gap of 10+ days, or when the month changes.
+  const chapters = [];
+  let cur = null;
+  for (const c of asc) {
+    const t = Date.parse(c.authorDate);
+    if (!cur || cur.closed || t - cur.end > 10 * 86_400_000 || monthKey(c.authorDate) !== monthKey(new Date(cur.start).toISOString())) {
+      cur = { start: t, end: t, commits: [] };
+      chapters.push(cur);
+    }
+    cur.end = t;
+    cur.commits.push(c);
+    if (c.parents.length > 1 && asc.length > 12) cur.closed = true;
+  }
+  // Fold one-commit chapters into the previous one so the story stays readable.
+  for (let i = chapters.length - 1; i > 0; i--) {
+    if (chapters[i].commits.length < 2 && chapters.length > 3) {
+      chapters[i - 1].commits.push(...chapters[i].commits);
+      chapters[i - 1].end = chapters[i].end;
+      chapters.splice(i, 1);
+    }
+  }
+  for (const ch of chapters) {
+    const types = new Map();
+    const dirs = new Map();
+    let lines = 0;
+    for (const c of ch.commits) {
+      const ty = classifyMessage(c.message, c.parents.length).type;
+      types.set(ty, (types.get(ty) || 0) + 1);
+      for (const f of commitFiles[c.sha] || []) {
+        const d = f.path.split('/')[0] + (f.path.includes('/') ? '/' : '');
+        dirs.set(d, (dirs.get(d) || 0) + 1);
+        lines += (f.additions || 0) + (f.deletions || 0);
+      }
+    }
+    const top = [...types].filter(([t]) => t !== 'merge' && t !== 'other').sort((a, b) => b[1] - a[1])[0]?.[0];
+    const area = [...dirs].sort((a, b) => b[1] - a[1])[0]?.[0];
+    const verbs = { feat: 'New features', fix: 'Fixing bugs', docs: 'Writing documentation', style: 'Polishing the look', refactor: 'Reorganising code', test: 'Adding tests', build: 'Updating dependencies', init: 'Setting up the project', chore: 'Housekeeping', perf: 'Making it faster', revert: 'Undoing changes' };
+    const mergeMsg = ch.commits.filter((c) => c.parents.length > 1).map((c) => c.message.match(/from [\w.-]+\/([\w./-]+)|branch '([\w./-]+)'/)).find(Boolean);
+    const merged = mergeMsg ? (mergeMsg[1] || mergeMsg[2]) : null;
+    ch.title = `${verbs[top] || 'Steady work'}${area && area !== '(top level)' ? ` in ${area}` : ''}${merged ? `, then merging ${merged}` : ''}`;
+    ch.merged = merged;
+    ch.from = new Date(ch.start).toISOString();
+    ch.to = new Date(ch.end).toISOString();
+    ch.authors = [...new Set(ch.commits.map((c) => c.author.name))];
+    ch.merges = ch.commits.filter((c) => c.parents.length > 1).length;
+    ch.features = types.get('feat') || 0;
+    ch.fixes = types.get('fix') || 0;
+    ch.lines = lines;
+  }
+  const biggest = asc.filter((c) => commitFiles[c.sha] && c.parents.length < 2)
+    .map((c) => ({ commit: c, size: changeSize(commitFiles[c.sha]) })).sort((a, b) => b.size.lines - a.size.lines).slice(0, 5);
+  const months = [];
+  const counts = new Map();
+  for (const c of asc) counts.set(monthKey(c.authorDate), (counts.get(monthKey(c.authorDate)) || 0) + 1);
+  for (const [key, n] of counts) months.push({ key, label: monthName(key), commits: n });
+  // Short projects: one bar per day instead of per month.
+  const spanDays = (Date.parse(asc.at(-1).authorDate) - day0) / 86_400_000;
+  if (spanDays <= 62) {
+    months.length = 0;
+    for (let t = Date.parse(asc[0].authorDate.slice(0, 10)); t <= Date.parse(asc.at(-1).authorDate.slice(0, 10)); t += 86_400_000) {
+      const key = new Date(t).toISOString().slice(0, 10);
+      months.push({ key, label: new Date(t).toLocaleDateString('en', { month: 'short', day: 'numeric', timeZone: 'UTC' }), commits: asc.filter((c) => c.authorDate.slice(0, 10) === key).length, daily: true });
+    }
+  }
+  return { origins, chapters, latest: asc.slice(-6).reverse(), biggest, months, first: asc[0], last: asc.at(-1) };
+}
+
+/** Recent activity (Pulse): the last `days` days of work, counted back from the newest commit. */
+export function pulse(order, commitFiles = {}, { days = 30, now = Date.now() } = {}) {
+  const newest = order.length ? Math.max(...order.map((c) => Date.parse(c.authorDate))) : now;
+  const since = newest - days * 86_400_000;
+  const recent = order.filter((c) => Date.parse(c.authorDate) >= since);
+  const files = new Map();
+  for (const c of recent) for (const f of commitFiles[c.sha] || []) if (!isLockfile(f.path)) files.set(f.path, (files.get(f.path) || 0) + 1);
+  const idleDays = Math.max(0, Math.floor((now - newest) / 86_400_000));
+  return { days, commits: recent.length, recent, authors: [...new Set(recent.map((c) => c.author.name))], types: typeMix(recent),
+    topFiles: [...files].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([path, n]) => ({ path, n })),
+    lastCommitAt: new Date(newest).toISOString(), idleDays, status: idleDays <= 30 ? 'active' : idleDays <= 180 ? 'quiet' : 'inactive' };
+}
+
+const FIND_STOP = new Set(['when', 'was', 'were', 'the', 'a', 'an', 'is', 'did', 'does', 'feature', 'added', 'add', 'introduced', 'first', 'which', 'commit', 'in', 'of', 'to', 'for', 'and', 'what', 'how', 'it', 'this', 'that', 'where', 'who', 'created', 'implemented']);
+
+/** Feature Finder: the earliest commit that introduced something, plus related commits. */
+export function findFeature(query, order, commitFiles = {}) {
+  const terms = String(query || '').toLowerCase().split(/[^a-z0-9_.-]+/).filter((w) => w.length > 1 && !FIND_STOP.has(w));
+  if (!terms.length) return { terms, matches: [], earliest: null };
+  const stems = terms.map(stem);
+  const scored = [];
+  for (const c of order) {
+    const msg = c.message.toLowerCase();
+    const words = new Set(msg.split(/[^a-z0-9_.-]+/).map(stem));
+    let score = 0;
+    const why = [];
+    stems.forEach((s, i) => { if (words.has(s) || msg.includes(terms[i])) { score += 3; why.push(`message mentions “${terms[i]}”`); } });
+    const files = commitFiles[c.sha] || [];
+    for (const f of files) {
+      const p = f.path.toLowerCase();
+      const hit = terms.find((t) => p.includes(t));
+      if (hit) { score += f.status === 'added' ? 4 : 1; why.push(`${f.status === 'added' ? 'adds' : 'changes'} ${f.path}`); break; }
+    }
+    if (score >= 3 || (score >= 4 && terms.length === 1)) scored.push({ commit: c, score, why: [...new Set(why)] });
+  }
+  const best = scored.length ? Math.max(...scored.map((s) => s.score)) : 0;
+  const strong = scored.filter((s) => s.score >= Math.max(3, best * 0.5));
+  strong.sort((a, b) => Date.parse(a.commit.authorDate) - Date.parse(b.commit.authorDate));
+  return { terms, matches: strong, earliest: strong[0] || null };
+}
+
+/** File Story: every commit that touched a file (following renames), oldest first. */
+export function fileStory(path, order, commitFiles = {}) {
+  const asc = [...order].sort((a, b) => Date.parse(a.authorDate) - Date.parse(b.authorDate));
+  const names = new Set([path]);
+  // Walk newest → oldest so earlier names are learned before older commits are checked.
+  const touched = [];
+  for (let i = asc.length - 1; i >= 0; i--) {
+    const c = asc[i];
+    const f = (commitFiles[c.sha] || []).find((x) => names.has(x.path) || (x.oldPath && names.has(x.oldPath)));
+    if (!f) continue;
+    if (f.oldPath) names.add(f.oldPath);
+    touched.push({ commit: c, change: f });
+  }
+  touched.reverse();
+  const authors = new Map();
+  let added = 0; let removed = 0;
+  for (const t of touched) {
+    authors.set(t.commit.author.name, (authors.get(t.commit.author.name) || 0) + 1);
+    added += t.change.additions || 0; removed += t.change.deletions || 0;
+  }
+  const created = touched.find((t) => t.change.status === 'added') || null;
+  const types = typeMix(touched.map((t) => t.commit));
+  const parts = [];
+  if (touched.length) {
+    parts.push(`${baseOf(path)} was ${created ? `created in ${fmtDay(created.commit.authorDate)} by ${created.commit.author.name}` : `first seen in ${fmtDay(touched[0].commit.authorDate)}`}`);
+    parts.push(`and changed in ${touched.length} commit${touched.length > 1 ? 's' : ''} (+${added} / −${removed} lines)`);
+    const fixes = types.find((t) => t.type === 'fix');
+    if (fixes) parts.push(`, including ${fixes.count} bug fix${fixes.count > 1 ? 'es' : ''}`);
+    if (names.size > 1) parts.push(`. It was renamed from ${[...names].filter((n) => n !== path).join(', ')}`);
+  }
+  return { path, touched, created, authors: [...authors].sort((a, b) => b[1] - a[1]).map(([name, n]) => ({ name, n })), added, removed, names: [...names],
+    summary: touched.length ? `${parts.join(' ').replace(' ,', ',').replace(' .', '.')}.` : `No loaded commit changed ${path}.` };
+}
+const fmtDay = (iso) => new Date(iso).toLocaleDateString('en', { year: 'numeric', month: 'short', day: 'numeric' });
+
+/** Nested folder tree for the File Explorer. */
+export function buildFileTree(tree) {
+  const root = { name: '', path: '', dirs: new Map(), files: [], count: 0, size: 0 };
+  for (const f of tree) {
+    const parts = f.path.split('/');
+    let node = root;
+    node.count++; node.size += f.size || 0;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const p = parts.slice(0, i + 1).join('/');
+      if (!node.dirs.has(parts[i])) node.dirs.set(parts[i], { name: parts[i], path: p, dirs: new Map(), files: [], count: 0, size: 0 });
+      node = node.dirs.get(parts[i]);
+      node.count++; node.size += f.size || 0;
+    }
+    node.files.push({ name: parts.at(-1), path: f.path, size: f.size || 0 });
+  }
+  return root;
+}
+
+/** Compare two branches: commits only on each side and whether they have diverged. */
+export function compareBranches(bySha, order, a, b) {
+  const ancA = ancestors(bySha, [a]);
+  const ancB = ancestors(bySha, [b]);
+  const onlyA = order.filter((c) => ancA.has(c.sha) && !ancB.has(c.sha));
+  const onlyB = order.filter((c) => ancB.has(c.sha) && !ancA.has(c.sha));
+  const base = order.find((c) => ancA.has(c.sha) && ancB.has(c.sha)) || null;
+  return { onlyA, onlyB, base, same: !onlyA.length && !onlyB.length, aContainsB: !onlyB.length, bContainsA: !onlyA.length };
 }

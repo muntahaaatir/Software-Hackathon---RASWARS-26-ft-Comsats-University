@@ -3,23 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Classroom tools — Gitwise</title>
-  <meta name="description" content="Check student Git repositories against your rubric: commits, contribution balance, last-minute work, commit message quality and required files.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314213d'/%3E%3Cpath d='M9 5v22' stroke='%23e4572e' stroke-width='3.5' stroke-linecap='round'/%3E%3Cpath d='M9 20c0-6 4-8 10-8h5' stroke='%232e86ab' stroke-width='3.5' fill='none' stroke-linecap='round'/%3E%3Ccircle cx='9' cy='20' r='4' fill='%23fff'/%3E%3Ccircle cx='23' cy='12' r='4' fill='%23fff'/%3E%3C/svg%3E">
+  <title>Teacher Studio | RepoLens</title>
+  <meta name="description" content="Teacher Studio: classes with join codes, a six-week Git roadmap, a quiz maker and tracker, and an assignment checker for student repositories.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230e1a2b'/%3E%3Ctext x='16' y='23' font-family='Arial' font-weight='700' font-size='19' text-anchor='middle' fill='%23e0a074'%3EP%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="js/pages.js"></script>
 </head>
 <body data-page="classroom">
   <header id="site-header"></header>
-  <main id="main" class="wrap">
+  <main id="main" class="wrap studio">
     <div class="page-head">
-      <h1>Classroom tools</h1>
-      <p>Review a whole class’s repositories in minutes: who contributed, whether work was spread out or dumped the night before, and whether commit messages make sense.</p>
-      <p class="small" id="who-line"></p>
+      <h1>Teacher Studio</h1>
+      <p>Everything you need to teach Git with real repositories: classes your students join with a code, a six-week roadmap, quizzes you write or pick from our bank, and progress you can track.</p>
+      <div id="studio-bar"></div>
     </div>
 
-    <section id="checker" class="section" style="padding-top:0">
+    <div class="studio-tabs" role="tablist" aria-label="Teacher Studio">
+      <button role="tab" id="t-classes" aria-controls="classes" aria-selected="true">Classes and students</button>
+      <button role="tab" id="t-roadmap" aria-controls="roadmap" aria-selected="false" tabindex="-1">Course roadmap</button>
+      <button role="tab" id="t-quizzes" aria-controls="quizzes" aria-selected="false" tabindex="-1">Quiz maker</button>
+      <button role="tab" id="t-tracker" aria-controls="tracker" aria-selected="false" tabindex="-1">Quiz tracker</button>
+      <button role="tab" id="t-checker" aria-controls="checker" aria-selected="false" tabindex="-1">Assignment checker</button>
+      <button role="tab" id="t-kit" aria-controls="kit" aria-selected="false" tabindex="-1">Lab activities</button>
+    </div>
+
+    <section id="classes" class="studio-panel" role="tabpanel" aria-labelledby="t-classes"></section>
+    <section id="roadmap" class="studio-panel" role="tabpanel" aria-labelledby="t-roadmap" hidden></section>
+    <section id="quizzes" class="studio-panel" role="tabpanel" aria-labelledby="t-quizzes" hidden></section>
+    <section id="tracker" class="studio-panel" role="tabpanel" aria-labelledby="t-tracker" hidden></section>
+    <section id="checker" class="studio-panel" role="tabpanel" aria-labelledby="t-checker" hidden>
       <h2>Assignment checker</h2>
+      <p class="muted">Paste student repository links and grade them against your rubric: commit count, active days, contribution balance, message quality and required files.</p>
       <form class="tool" id="check-form">
         <div class="field">
           <label for="repos">Student repositories — one per line, optionally “Name, link”</label>
@@ -47,11 +61,12 @@
       <div id="results"></div>
     </section>
 
-    <section id="kit" class="section">
-      <h2>Teaching kit</h2>
-      <p class="muted">Activities that use Gitwise in a lab session. Each one takes about 30 minutes.</p>
+    <section id="kit" class="studio-panel" role="tabpanel" aria-labelledby="t-kit" hidden>
+      <h2>Lab activities</h2>
+      <p class="muted">Activities that use RepoLens in a lab session. Each one takes about 30 minutes.</p>
       <div class="audiences" id="kit-list"></div>
     </section>
+    <p class="small muted studio-note">Prototype: classes, quizzes and results are stored in this browser, so students must sign up on the same computer as you. A shared database is the next step.</p>
   </main>
   <footer id="site-footer"></footer>
 </body>

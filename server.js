@@ -1,5 +1,5 @@
 /**
- * Gitwise server — zero dependencies, Node 18+.  Run:  npm start  →  http://localhost:3000
+ * RepoLens server — zero dependencies, Node 18+.  Run:  npm start  →  http://localhost:3000
  *
  * One file holds the whole backend:
  *   - Git engine   (real `git clone`, exact history, no rate limits)
@@ -46,7 +46,7 @@ const OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const SHA_RE = /^[0-9a-f]{7,40}$/i;
 
-const CACHE_DIR = process.env.GITWISE_CACHE_DIR || path.join(os.tmpdir(), 'gitwise-cache');
+const CACHE_DIR = process.env.REPOLENS_CACHE_DIR || path.join(os.tmpdir(), 'repolens-cache');
 const locks = new Map(); // repoKey -> Promise (prevents two clones of the same repo at once)
 
 /** A typed error the HTTP layer can turn into a friendly message. */
@@ -172,7 +172,7 @@ export async function ensureClone(owner, repo, onProgress = () => {}) {
     try { exists = (await fs.stat(path.join(dir, 'HEAD'))).isFile(); } catch { /* not cloned yet */ }
 
     if (exists) {
-      const stamp = path.join(dir, 'gitwise-fetched');
+      const stamp = path.join(dir, 'repolens-fetched');
       let age = Infinity;
       try { age = Date.now() - (await fs.stat(stamp)).mtimeMs; } catch { /* no stamp */ }
       if (age > LIMITS.cacheMinutes * 60_000) {
@@ -207,11 +207,11 @@ export async function ensureClone(owner, repo, onProgress = () => {}) {
     const size = await dirSizeBytes(tmp);
     if (size > LIMITS.maxRepoMB * 1024 * 1024) {
       await fs.rm(tmp, { recursive: true, force: true });
-      throw new RepoError('too-large', `This repository is ${(size / 1048576).toFixed(0)} MB. Gitwise analyses repositories up to ${LIMITS.maxRepoMB} MB.`, 413);
+      throw new RepoError('too-large', `This repository is ${(size / 1048576).toFixed(0)} MB. RepoLens analyses repositories up to ${LIMITS.maxRepoMB} MB.`, 413);
     }
     await fs.rm(dir, { recursive: true, force: true });
     await fs.rename(tmp, dir);
-    await fs.writeFile(path.join(dir, 'gitwise-fetched'), String(Date.now()));
+    await fs.writeFile(path.join(dir, 'repolens-fetched'), String(Date.now()));
     return dir;
   })();
 
@@ -413,6 +413,19 @@ export async function compare(owner, repo, base, head) {
   return { base, head, commits: shas, files: parseRawNumstat(out) };
 }
 
+/** Every file as it was at one commit (Time Machine). */
+export async function treeAt(owner, repo, sha) {
+  validateSha(sha);
+  const dir = await ensureClone(owner, repo);
+  const out = await git(['ls-tree', '-r', '-l', '--full-tree', sha], { cwd: dir });
+  const tree = [];
+  for (const line of out.split('\n')) {
+    const m = line.match(/^\d+ (\w+) [0-9a-f]+\s+(\S+)\t(.+)$/);
+    if (m && m[1] === 'blob') tree.push({ path: m[3], size: m[2] === '-' ? 0 : +m[2] });
+  }
+  return { sha, tree };
+}
+
 /** Text of one file on the default branch. */
 export async function fileContent(owner, repo, filePath) {
   validatePath(filePath);
@@ -476,6 +489,7 @@ export async function handleRepoRequest(req, res) {
     let data;
     if (action === 'load') data = await loadRepo(owner, repo);
     else if (action === 'diff') data = await commitDiff(owner, repo, String(q.sha || ''));
+    else if (action === 'tree') data = await treeAt(owner, repo, String(q.sha || ''));
     else if (action === 'compare') data = await compare(owner, repo, String(q.base || ''), String(q.head || ''));
     else if (action === 'file') data = { path: q.path, content: await fileContent(owner, repo, String(q.path || '')) };
     else if (action === 'sources') data = await sourceFiles(owner, repo, (req.body && req.body.paths) || []);
@@ -485,7 +499,7 @@ export async function handleRepoRequest(req, res) {
     return res.status(200).json(data);
   } catch (err) {
     const e = err instanceof RepoError ? err : new RepoError('server', 'Something went wrong while reading the repository.', 500);
-    if (!(err instanceof RepoError)) console.error('[gitwise] repo error:', err);
+    if (!(err instanceof RepoError)) console.error('[repolens] repo error:', err);
     return res.status(e.status).json({ error: e.code, message: e.message });
   }
 }
@@ -498,7 +512,7 @@ export async function handleGithubProxy(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'method', message: 'Only GET is allowed.' });
   const q = req.query || {};
   const token = process.env.GITHUB_TOKEN;
-  const headers = { 'User-Agent': 'gitwise-app', Accept: 'application/vnd.github+json' };
+  const headers = { 'User-Agent': 'repolens-app', Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
 
   try {
@@ -530,7 +544,7 @@ export async function handleGithubProxy(req, res) {
     res.setHeader('Cache-Control', r.ok ? 'public, max-age=60' : 'no-store');
     return res.status(r.status).send(body);
   } catch (err) {
-    console.error('[gitwise] proxy error:', err.message);
+    console.error('[repolens] proxy error:', err.message);
     return res.status(502).json({ error: 'network', message: 'Could not reach GitHub.' });
   }
 }
@@ -555,7 +569,7 @@ export function llmConfig() {
   return { enabled, provider: enabled ? provider : null, model: enabled ? model : null, key, baseUrl: env.LLM_BASE_URL || '' };
 }
 
-export const SYSTEM_PROMPT = `You are Gitwise, a patient guide who helps new developers and students understand a Git repository.
+export const SYSTEM_PROMPT = `You are RepoLens, a patient guide who helps new developers and students understand a Git repository.
 
 You receive EVIDENCE computed directly from the repository's Git history and source code. Follow these rules strictly:
 1. Use ONLY facts in the EVIDENCE. Never invent commits, files, authors, dates, numbers or features.
@@ -641,7 +655,7 @@ export async function handleChatRequest(req, res) {
   const cfg = llmConfig();
   if (req.method === 'GET') return res.status(200).json({ enabled: cfg.enabled, provider: cfg.provider, model: cfg.model });
   if (req.method !== 'POST') return res.status(405).json({ error: 'method' });
-  if (!cfg.enabled) return res.status(501).json({ error: 'llm-disabled', message: 'No AI model is configured on the server. Gitwise is using its built-in engine.' });
+  if (!cfg.enabled) return res.status(501).json({ error: 'llm-disabled', message: 'No AI model is configured on the server. RepoLens is using its built-in engine.' });
   const ip = String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local').split(',')[0].trim();
   if (rateLimited(ip)) return res.status(429).json({ error: 'rate-limit', message: 'Too many AI requests — please wait a minute.' });
 
@@ -654,7 +668,7 @@ export async function handleChatRequest(req, res) {
     const text = await complete({ task, question, evidence, history: Array.isArray(body.history) ? body.history : [] });
     return res.status(200).json({ text, provider: cfg.provider, model: cfg.model });
   } catch (err) {
-    console.error('[gitwise] LLM error:', err.message);
+    console.error('[repolens] LLM error:', err.message);
     return res.status(err.status || 502).json({ error: 'llm-failed', message: 'The AI model could not answer right now. Showing the built-in answer instead.' });
   }
 }
@@ -662,7 +676,7 @@ export async function handleChatRequest(req, res) {
 // ===== API router (same for local and Vercel) =====
 async function handleHealth(req, res) {
   // On Vercel the Git engine is off by default (serverless time limits); GitHub-API mode is used instead.
-  const gitAllowed = !process.env.VERCEL || process.env.GITWISE_ENABLE_GIT === '1';
+  const gitAllowed = !process.env.VERCEL || process.env.REPOLENS_ENABLE_GIT === '1';
   const { enabled, provider, model } = llmConfig();
   res.setHeader('Cache-Control', 'no-store');
   res.status(200).json({ git: gitAllowed && (await gitAvailable()), llm: { enabled, provider, model }, githubToken: !!process.env.GITHUB_TOKEN });
@@ -732,13 +746,13 @@ function startServer() {
       res.setHeader('Cache-Control', 'no-cache');
       res.end(data);
     } catch (err) {
-      console.error('[gitwise]', err);
+      console.error('[repolens]', err);
       if (!res.headersSent) { res.statusCode = err.status || 500; res.setHeader('Content-Type', 'application/json'); }
       res.end(JSON.stringify({ error: 'server', message: err.status ? err.message : 'Internal server error' }));
     }
   });
   const PORT = +process.env.PORT || 3000;
-  server.listen(PORT, () => console.log(`\n  Gitwise is running →  http://localhost:${PORT}\n`));
+  server.listen(PORT, () => console.log(`\n  RepoLens is running →  http://localhost:${PORT}\n`));
 }
 
 // Start only when run directly (node server.js), not when Vercel imports handleApi.
