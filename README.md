@@ -11,6 +11,18 @@ RepoLens helps students, teachers, hobbyists and beginners understand a GitHub r
 | 3.5 Ask-the-repository chatbot | **Ask the repo** tab: questions about a selected commit, range, module or file — or with nothing selected (“When was the retry feature added?”), in which case RepoLens finds the commits and files itself. Every answer has clickable commit/file references, and when the repository can't answer, RepoLens says so. A “why” is given only when a commit that did the thing asked about states a reason in its message; otherwise Iris says the repository does not explain it. An optional LLM rewrites answers from the same evidence; every commit ID and file path it cites is checked against the repository, and an answer with even one invented reference is discarded in favour of the built-in answer. With the Git engine, Iris can also find the first commit whose code contains a word (`git log -S`). |
 | 4 Additional features | The three we ask to be assessed, all computed from the repository being explored: **Reading plan** (an order to read the code in, built from entry points, core modules, hotspots and the biggest merges), **Insights** (hotspots, files that change together, who knows each module and its bus factor, contributor activity) and **Compare with Time Machine** (two branches or two commits side by side, and the file tree as it was at any commit). Also included: Snapshot, Story, Git Academy and Classroom tools. |
 
+## Submission links
+
+| | |
+|---|---|
+| Live site | https://gitwise-scubatronics.vercel.app/ |
+| Source code | https://github.com/muntahaaatir/Software-Hackathon---RASWARS-26-ft-Comsats-University |
+| Presentation | [`presentation/RepoLens-RASathon.pptx`](presentation/RepoLens-RASathon.pptx) |
+| AI usage record | [`AI_PROMPT_LOG.md`](AI_PROMPT_LOG.md), with the shared chats: [Claude chat 1](https://claude.ai/share/02200e3f-b937-4c8d-9c51-3216a9231314) · [Claude chat 2](https://claude.ai/share/5e6755df-7662-42e5-9509-ed63989b2f14) |
+
+For the evaluation, run RepoLens locally with `npm start` (see below): it uses the Git engine, which reads the full history with `git clone`. The live site on Vercel uses GitHub-API mode.
+
+
 ## Run it locally (recommended)
 
 Requirements: **Node.js 18+** and **Git** installed.
@@ -121,6 +133,8 @@ npm test     # Node 22+: 40 unit tests for URL parsing, graph, explanations, dep
 ## AI usage
 
 This project was built with help from AI assistants. The full prompt log, and how each output was reviewed, tested and changed, is in [`AI_PROMPT_LOG.md`](AI_PROMPT_LOG.md).
+
+Shared chats: [Claude chat 1](https://claude.ai/share/02200e3f-b937-4c8d-9c51-3216a9231314) · [Claude chat 2](https://claude.ai/share/5e6755df-7662-42e5-9509-ed63989b2f14)
 
 ## Team
 
