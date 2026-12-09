@@ -1840,7 +1840,10 @@ def explain_commit(commit_sha: str, repo: Any = None) -> dict[str, Any]:
         "2. Which files were affected?\n"
         "3. What functionality was introduced or modified?\n"
         "4. What functionality was removed?\n"
-        "5. What was the likely purpose, if evidence supports it?"
+        "5. Why was it made? Answer ONLY if the commit message states a reason, and quote it. "
+        "Otherwise write exactly: 'The commit message does not say why.' Never infer a purpose.\n"
+        "6. If the evidence says the diff was truncated, end with 'Not analyzed:' and name the files "
+        "whose patch is missing or cut short."
     )
 
     ai_result = ask_gemini(question, context)
@@ -2692,7 +2695,9 @@ def search_repository(query: str, repo: Any = None) -> dict[str, Any]:
             if len(kw) < 3:
                 continue
             try:
-                out = repo_obj.git.log("-S", kw, "-n", "5", "--pretty=format:%H")
+                # All branches, oldest first: the first hit is where the text was introduced.
+                out = repo_obj.git.log("--all", "--reverse", "-i", "-S", kw, "--pretty=format:%H")
+                out = "\n".join(out.splitlines()[:5])
                 for line in out.splitlines():
                     sha = line.strip()
                     if sha and sha not in seen_pickaxe:

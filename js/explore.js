@@ -1,6 +1,6 @@
 /** RepoLens — Explore page: Snapshot, Story, History, Compare, Files (Time Machine), Dependency map, Insights, Reading plan, Ask Iris. */
 import { esc, raw, html, $, $$, mount, shortSha, plural, fmtNum, fmtDate, relTime, debounce, store, toast, copyText, renderRich, download, APP_NAME, SAMPLE_REPOS, LINE_COLORS, ROLES, passwordStrength, signUp, logIn, logOut, currentUser, updateProfile, userData, saveUserData, deleteAccount, parseRepoUrl, RepoLoadError, getUserToken, setUserToken, serverHealth, GitClient, GitHubApiClient, createClient, checkRepoExists, initLayout } from './core.js';
-import { indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, buildKnowledge, repoStats, languageMix, detectStack, configFiles, docsHealth, entryPoints, purposeOf, changeSize, commitOneLiner, projectStory, pulse, findFeature, fileStory, buildFileTree, compareBranches } from './analysis.js';
+import { indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, rangeDivergence, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, sourcesLine, buildKnowledge, repoStats, languageMix, detectStack, configFiles, docsHealth, entryPoints, purposeOf, changeSize, commitOneLiner, projectStory, pulse, findFeature, fileStory, buildFileTree, compareBranches } from './analysis.js';
 
 // ===== ai =====
 /**
@@ -16,7 +16,12 @@ export async function askAI(kb, { task, question = '', evidence, history = [] })
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.message || 'The AI model is not available.');
   const checked = verifyReferences(data.text, kb);
-  return { text: checked.text, invented: checked.invented, model: `${data.provider} · ${data.model}` };
+  // An answer that cites a commit or file that is not in this repository is thrown away:
+  // every caller then shows the built-in answer, which is computed from Git data only.
+  if (checked.invented) {
+    throw new Error(`The AI answer cited ${plural(checked.invented, 'reference')} that ${checked.invented === 1 ? 'is' : 'are'} not in this repository (${checked.unknown.slice(0, 3).join(', ')}), so it was discarded and the built-in answer is shown`);
+  }
+  return { text: checked.text, invented: 0, model: `${data.provider} · ${data.model}` };
 }
 
 /** First lines of each file's patch, so the model sees real code changes. */
@@ -315,7 +320,7 @@ function renderRange(el, S, api) {
   el.querySelector('[data-act="close"]').addEventListener('click', () => { S.rangeView = false; api.rerender(); });
 
   kb.compare(base.sha, head.sha).catch(() => null).then((cmp) => {
-    const rs = summarizeRange({ commits, netFiles: cmp?.files || null, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf });
+    const rs = summarizeRange({ commits, netFiles: cmp?.files || null, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf, diverged: rangeDivergence(kb.bySha, base.sha, head.sha), netCapped: kb.snap.mode === 'api' });
     mount($('#range-box', el), html`
       <div class="explain">
         <h3>What changed across the range</h3>
@@ -673,7 +678,10 @@ export function renderChat(root, S, api) {
         try {
           const history = S.chat.filter((m) => !m.pending).slice(-6, -1).map((m) => ({ role: m.role === 'user' ? 'user' : 'assistant', content: m.text.replace(/\[\[[cfm]:[^\]]*\]\]/g, '') }));
           const ai = await askAI(S.kb, { task: 'chat', question: q, evidence: buildEvidence(S.kb, local.text, S.chatContext ? `The user has selected: ${contextLabel(S.chatContext)}` : ''), history });
-          Object.assign(bot, { text: ai.text, meta: `AI answer (${ai.model}), based on repository evidence${ai.invented ? ` · ${ai.invented} unknown reference(s) flagged` : ''}`, evidence: local.text });
+          // Every answer must carry references: if the AI cited none, attach the ones its evidence came from.
+          const cited = /\[\[[cf]:/.test(ai.text);
+          const sources = cited ? '' : sourcesLine(local.text);
+          Object.assign(bot, { text: sources ? `${ai.text}\n\n${sources}` : ai.text, meta: `AI answer (${ai.model}), written only from the repository evidence below · every reference checked against the repository`, evidence: local.text });
         } catch (err) {
           Object.assign(bot, { text: local.text, meta: `Built-in engine (${err.message})` });
         }
@@ -1187,18 +1195,22 @@ async function runCompare(out, S, api) {
   } else {
     const x = kb.bySha.get(c.ca); const y = kb.bySha.get(c.cb);
     if (!x || !y || x.sha === y.sha) { mount(out, html`<div class="notice">Choose two different commits.</div>`); return; }
-    [base, head] = Date.parse(x.committerDate) <= Date.parse(y.committerDate) ? [x.sha, y.sha] : [y.sha, x.sha];
+    // Older commit first: by ancestry when one contains the other, otherwise by date.
+    [base, head] = ancestors(kb.bySha, [y.sha]).has(x.sha) ? [x.sha, y.sha] : ancestors(kb.bySha, [x.sha]).has(y.sha) ? [y.sha, x.sha]
+      : Date.parse(x.committerDate) <= Date.parse(y.committerDate) ? [x.sha, y.sha] : [y.sha, x.sha];
     title = html`<code>${shortSha(base)}</code> → <code>${shortSha(head)}</code>`;
   }
   mount(out, html`<section class="panel panel-pad"><h2>${title}</h2>${intro || ''}<div id="cmp-net"><p class="small muted"><span class="typing"><i></i><i></i><i></i></span> Comparing files…</p></div></section>`);
   const commits = rangeCommits(kb.bySha, kb.order, base, head);
   const cmp = await kb.compare(base, head).catch(() => null);
-  const rs = summarizeRange({ commits, netFiles: cmp?.files || null, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf });
+  const rs = summarizeRange({ commits, netFiles: cmp?.files || null, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf, diverged: c.mode === 'branches' ? null : rangeDivergence(kb.bySha, base, head), netCapped: kb.snap.mode === 'api' });
   mount($('#cmp-net', out), html`
     <div class="explain">
       <h3>What ${c.mode === 'branches' ? `${c.b} adds` : 'changed'}</h3>
       ${renderRich(rs.summary)}
       <ul>${rs.bullets.map((b) => html`<li>${renderRich(b)}</li>`)}</ul>
+      <p class="why">${rs.reasons?.length ? html`<strong>Reasons stated in messages:</strong> ${rs.reasons.slice(0, 4).map((r) => html`“${r.reason}” <button class="ref ref-commit" type="button" data-commit="${r.sha}">${shortSha(r.sha)}</button> `)}` : html`<strong>Why:</strong> none of these commit messages states a reason.`}</p>
+      ${rs.notAnalyzed?.length ? html`<div class="na"><strong>Not fully analysed:</strong> ${rs.notAnalyzed.join(' ')}</div>` : ''}
     </div>
     ${rs.files?.length ? html`<h3>Net file changes (${rs.files.length})</h3><ul class="files">${rs.files.slice(0, 80).map((f) => html`<li><details><summary><span class="status ${f.status}">${f.status}</span><span class="path">${f.path}</span><span class="plusminus"><span class="p">+${f.additions}</span> <span class="m">−${f.deletions}</span></span></summary></details></li>`)}</ul>` : ''}
     <div class="actions"><button class="btn btn-small btn-quiet" type="button" id="cmp-graph">Show in the commit graph</button><button class="btn btn-small btn-quiet" type="button" id="cmp-ask">Ask Iris about this</button>
@@ -1431,8 +1443,8 @@ function renderEmpty() {
         <h3>What RepoLens can analyse</h3>
         <ul class="small">
           <li>Public GitHub repositories (private repositories are not supported yet).</li>
-          <li>Up to 3,000 commits and 30 branches with the local Git engine; 300 commits per branch in GitHub mode.</li>
-          <li>Repositories up to 200 MB.</li>
+          <li>Every branch and its full history: up to 30 branches, 3,000 commits in total (300 per branch in GitHub mode) and 200 MB including history. If a repository goes over a limit, RepoLens says so on screen.</li>
+          <li>Empty, private, missing and oversized repositories get a clear message instead of a blank page.</li>
           <li>Imports in JavaScript/TypeScript, Python and Java, plus Go, C#, C/C++ (including Arduino .ino), PHP, Ruby, Rust, CSS and HTML. Other files appear by folder.</li>
         </ul>
       </div>
@@ -1456,7 +1468,7 @@ const ERROR_HELP = {
   invalid: 'Check the link format: https://github.com/owner/repository',
   'not-found': 'Make sure the repository is public and the spelling is right. Private repositories cannot be read.',
   empty: 'There is nothing to explore until someone pushes a commit.',
-  'too-large': 'Try a smaller repository.',
+  'too-large': 'RepoLens opens repositories up to 200 MB including history, with up to 30 branches and 3,000 commits. Try a smaller repository.',
   'rate-limit': 'Run RepoLens with its local server (npm start), or add a GitHub token on your account page.',
   network: 'Check your internet connection and try again.',
 };

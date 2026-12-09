@@ -413,6 +413,20 @@ export async function compare(owner, repo, base, head) {
   return { base, head, commits: shas, files: parseRawNumstat(out) };
 }
 
+/**
+ * Commits whose changes add or remove a piece of text (git's "pickaxe", `git log -S`).
+ * Lets the chatbot find when something first appeared in the code even when no
+ * commit message or file name mentions it. All branches and tags are searched.
+ */
+export async function searchCode(owner, repo, term) {
+  const text = String(term || '').trim();
+  if (text.length < 3 || text.length > 80 || /[\0\n\r]/.test(text)) throw new RepoError('invalid', 'Search text must be 3 to 80 characters.');
+  const dir = await ensureClone(owner, repo);
+  // `-S<text>` is one argument and git is run without a shell, so the text cannot become an option or a command.
+  const out = await git(['log', '--branches', '--tags', '-i', `-S${text}`, '--format=%H', '--max-count=200'], { cwd: dir, timeout: 25_000 });
+  return { term: text, commits: out.split('\n').filter(Boolean) };
+}
+
 /** Every file as it was at one commit (Time Machine). */
 export async function treeAt(owner, repo, sha) {
   validateSha(sha);
@@ -493,6 +507,7 @@ export async function handleRepoRequest(req, res) {
     else if (action === 'compare') data = await compare(owner, repo, String(q.base || ''), String(q.head || ''));
     else if (action === 'file') data = { path: q.path, content: await fileContent(owner, repo, String(q.path || '')) };
     else if (action === 'sources') data = await sourceFiles(owner, repo, (req.body && req.body.paths) || []);
+    else if (action === 'search') data = await searchCode(owner, repo, String(q.term || ''));
     else throw new RepoError('bad-action', 'Unknown action.');
 
     res.setHeader('Cache-Control', 'no-store');
@@ -563,8 +578,8 @@ export function llmConfig() {
     || (provider === 'openai' && env.OPENAI_API_KEY)
     || (provider === 'gemini' && env.GEMINI_API_KEY)
     || '';
-  const defaults = { anthropic: 'claude-haiku-5-5', openai: 'gpt-4o-mini', gemini: 'gemini-2.0-flash' };
-  const model = env.LLM_MODEL || defaults[provider] || '';
+  const defaults = { anthropic: 'claude-haiku-5-5', openai: 'gpt-4o-mini', gemini: 'gemini-flash-latest' };
+  const model = env.LLM_MODEL || (provider === 'gemini' && env.GEMINI_MODEL) || defaults[provider] || '';
   const enabled = !!provider && (!!key || (provider === 'openai' && !!env.LLM_BASE_URL));
   return { enabled, provider: enabled ? provider : null, model: enabled ? model : null, key, baseUrl: env.LLM_BASE_URL || '' };
 }

@@ -8,8 +8,8 @@ RepoLens helps students, teachers, hobbyists and beginners understand a GitHub r
 | 3.2 Interactive commit & branch graph | **History** tab: real Git history of **all branches**, lanes, branch and tag labels, merges drawn with **every parent**, commit details (author, date, message, parents, children, branches, changed files, diffs). Filters by branch, author, message/SHA, file and date. Keyboard navigation. Built from Git data only. |
 | 3.3 Change explanations (commit + range) | Plain-English explanation of each commit, based on the message **and the real diff** (new files, functions and components, routes, dependencies). **Range summary**: Shift+click two commits, or “Summarise merged branch” on a merge. A reason (“why”) is shown **only when the message states one**, and anything not analysed is listed. |
 | 3.4 Dependency map | **Dependency map** tab: modules (folders/packages) with edges from real `import`/`require`/`include` statements, plus **HTTP calls from front-end code to back-end routes**. Click a module to see its files, what it depends on, what depends on it (with file-level evidence) and its responsibility. Unsupported languages fall back to the folder structure. Circular dependencies are flagged. |
-| 3.5 Ask-the-repository chatbot | **Ask the repo** tab: questions about a selected commit, range, module or file — or with nothing selected (“When was the retry feature added?”), in which case RepoLens finds the commits and files itself. Every answer has clickable commit/file references, and when the repository can't answer, RepoLens says so. An optional LLM rewrites answers from the same evidence, and invented commit IDs are flagged automatically. |
-| 4 Additional features | **Start here** (a reading plan built from entry points, core modules, hotspots and key merges), **Insights** (hotspots, files that change together, who knows each module and its bus factor, contributor activity), plus **Git Academy** and **Classroom tools** for students and teachers. |
+| 3.5 Ask-the-repository chatbot | **Ask the repo** tab: questions about a selected commit, range, module or file — or with nothing selected (“When was the retry feature added?”), in which case RepoLens finds the commits and files itself. Every answer has clickable commit/file references, and when the repository can't answer, RepoLens says so. A “why” is given only when a commit that did the thing asked about states a reason in its message; otherwise Iris says the repository does not explain it. An optional LLM rewrites answers from the same evidence; every commit ID and file path it cites is checked against the repository, and an answer with even one invented reference is discarded in favour of the built-in answer. With the Git engine, Iris can also find the first commit whose code contains a word (`git log -S`). |
+| 4 Additional features | The three we ask to be assessed, all computed from the repository being explored: **Reading plan** (an order to read the code in, built from entry points, core modules, hotspots and the biggest merges), **Insights** (hotspots, files that change together, who knows each module and its bus factor, contributor activity) and **Compare with Time Machine** (two branches or two commits side by side, and the file tree as it was at any commit). Also included: Snapshot, Story, Git Academy and Classroom tools. |
 
 ## Run it locally (recommended)
 
@@ -30,13 +30,17 @@ Locally RepoLens uses its **Git engine**: the server runs a real `git clone`, so
 Copy `.env.example` to `.env` and fill in only what you need:
 
 - `GITHUB_TOKEN` — raises GitHub API limits (only used in GitHub-API mode).
-- `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY` — turns on AI-written explanations and answers. `LLM_BASE_URL` supports any OpenAI-compatible server (Groq, OpenRouter, Ollama). Without a key, the built-in engine still answers every question with evidence.
+- `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `GEMINI_API_KEY` — turns on AI-written explanations and answers. The Gemini default is the `gemini-flash-latest` alias; set `GEMINI_MODEL` (or `LLM_MODEL`) to pin a model. `LLM_BASE_URL` supports any OpenAI-compatible server (Groq, OpenRouter, Ollama). Without a key, the built-in engine still answers every question with evidence.
 
 **Never commit `.env`.** It is already in `.gitignore`.
 
 ### VS Code Live Server
 
 Live Server serves the files without the Node server. RepoLens then calls the GitHub API straight from the browser, which GitHub limits to 60 requests an hour. Add a GitHub token on the account page, or use `npm start`.
+
+## For the evaluation
+
+Run RepoLens locally with `npm start` and check that the pill next to the link box says **Git engine**. In that mode everything is computed on this machine from a real `git clone`: nothing is delegated to GitHub's API or any other service, the history is complete, and a repository opened once keeps working offline. Put the LLM key in `.env` and the second pill changes to **Iris + AI**. If the key or the internet is missing, every feature still answers from Git data and says so.
 
 ## Deploy to Vercel
 
@@ -93,7 +97,7 @@ test.js  package.json  vercel.json  .vercelignore  .gitignore  .env.example  REA
 ## Limits we apply
 
 - Up to 3,000 commits and 30 branches (Git engine); 300 commits per branch (GitHub-API mode). The evaluation limits (100 commits per branch, 10 branches, 50 MB) are well inside these.
-- Repositories up to 200 MB (Git engine).
+- Repositories up to 200 MB including history (both modes). Larger ones get a clear “too large” message.
 - The dependency map reads up to 2,500 source files of at most 300 KB each (600 files in GitHub-API mode).
 - Explanations list anything they could not analyse (binary files, very large diffs).
 
@@ -111,7 +115,7 @@ test.js  package.json  vercel.json  .vercelignore  .gitignore  .env.example  REA
 ## Tests
 
 ```bash
-npm test     # Node 22+: 20 unit tests for URL parsing, graph, explanations, dependencies, chatbot and grading
+npm test     # Node 22+: 40 unit tests for URL parsing, graph, explanations, dependencies, chatbot rules and grading
 ```
 
 ## AI usage

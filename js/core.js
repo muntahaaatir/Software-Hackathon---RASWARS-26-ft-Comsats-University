@@ -553,6 +553,8 @@ export class GitClient {
   compare(base, head) { return this.call({ action: 'compare', base, head }); }
   async sources(paths) { return this.call({ action: 'sources' }, { paths }); }
   treeAt(sha) { return this.call({ action: 'tree', sha }); }
+  /** SHAs of commits whose changes add or remove this text (Git engine only). */
+  async searchCode(term) { return (await this.call({ action: 'search', term })).commits; }
 }
 
 // ---------------------------------------------------------------------------
@@ -570,6 +572,9 @@ const normalizeFiles = (files = []) => files.map((x) => ({
   truncated: !x.patch && x.changes > 0,
   patch: x.patch || '',
 }));
+
+/** Largest repository RepoLens opens, in MB. Same limit as the Git engine (LIMITS.maxRepoMB in server.js). */
+export const MAX_REPO_MB = 200;
 
 export class GitHubApiClient {
   constructor(owner, repo, { proxy = false } = {}) {
@@ -622,7 +627,7 @@ export class GitHubApiClient {
     const { data: meta } = await this.gh(this.base());
     this.defaultRef = meta.default_branch;
     const notes = [];
-    if (meta.size > 1024 * 1024) throw new RepoLoadError('too-large', `This repository is about ${Math.round(meta.size / 1024)} MB. RepoLens analyses repositories up to 1 GB in GitHub mode.`);
+    if (meta.size > MAX_REPO_MB * 1024) throw new RepoLoadError('too-large', `This repository is about ${Math.round(meta.size / 1024)} MB. RepoLens analyses repositories up to ${MAX_REPO_MB} MB.`);
     if (meta.size > 50 * 1024) notes.push(`This repository is ${Math.round(meta.size / 1024)} MB — larger than the 50 MB evaluation limit, so loading may be slow.`);
 
     onProgress('Reading branches');

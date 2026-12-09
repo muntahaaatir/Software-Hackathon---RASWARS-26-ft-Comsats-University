@@ -123,6 +123,24 @@ export function rangeCommits(bySha, order, base, head) {
 }
 
 /**
+ * When `base` is not an ancestor of `head` the two commits sit on different lines of
+ * history. Returns how many commits exist only on the base side and where the lines
+ * split (their newest common ancestor), or null when the range is a straight line.
+ */
+export function rangeDivergence(bySha, base, head) {
+  const ofHead = ancestors(bySha, [head]);
+  if (ofHead.has(base)) return null;
+  const ofBase = ancestors(bySha, [base]);
+  let mergeBase = null;
+  let onlyInBase = 0;
+  for (const sha of ofBase) {
+    if (!ofHead.has(sha)) { onlyInBase++; continue; }
+    if (!mergeBase || time(bySha.get(sha)) > time(bySha.get(mergeBase))) mergeBase = sha;
+  }
+  return { onlyInBase, mergeBase };
+}
+
+/**
  * Describe a merge commit: which branch was merged and which commits it brought in.
  * The first parent is the branch merged INTO, the other parents are merged FROM.
  */
@@ -363,8 +381,9 @@ export function extractReason(message) {
   for (const s of sentences) {
     const m = s.match(RE);
     if (m) {
-      const from = s.slice(m.index);
-      return from.length > 220 ? `${from.slice(0, 217)}…` : from;
+      // Quote the whole sentence (minus a "fix(scope):" prefix) so the reason keeps its context.
+      const whole = s.replace(/^[a-z]+(\([^)]*\))?!?:\s*/i, '');
+      return whole.length > 240 ? `${whole.slice(0, 237)}…` : whole;
     }
   }
   return null;
@@ -606,8 +625,10 @@ export function explainCommit(commit, detail, ctx = {}) {
  * @param {Array} [args.netFiles]      net file changes base...head (from compare)
  * @param {object} [args.commitFiles]  sha -> files (to fall back on / count churn)
  * @param {Function} [args.moduleOf]
+ * @param {{onlyInBase:number, mergeBase:string|null}} [args.diverged]  set when the start is not an ancestor of the end
+ * @param {boolean} [args.netCapped]   true when the comparison came from an API that caps the file list
  */
-export function summarizeRange({ commits, netFiles, commitFiles, moduleOf }) {
+export function summarizeRange({ commits, netFiles, commitFiles, moduleOf, diverged = null, netCapped = false }) {
   const n = commits.length;
   if (!n) {
     return { empty: true, summary: 'There are no commits in this range. Make sure the start commit is older than the end commit (an ancestor of it).', bullets: [], notAnalyzed: [], reasons: [] };
@@ -627,21 +648,32 @@ export function summarizeRange({ commits, netFiles, commitFiles, moduleOf }) {
   let files = netFiles;
   const missingFiles = [];
   if (!files) {
+    // No endpoint diff available: replay the per-commit file lists, oldest first.
+    // A merge's own list repeats the commits it brought in, so it is skipped when those are in the range.
+    const inRange = new Set(commits.map((c) => c.sha));
     const agg = new Map();
     for (const c of [...commits].reverse()) {
+      if (c.parents.length > 1 && c.parents.slice(1).some((p) => inRange.has(p))) continue;
       const fl = commitFiles?.[c.sha];
       if (!fl) { missingFiles.push(c.sha); continue; }
       for (const f of fl) {
-        const prev = agg.get(f.path);
-        if (!prev) agg.set(f.path, { ...f });
-        else {
-          prev.additions += f.additions;
-          prev.deletions += f.deletions;
-          if (f.status === 'removed') prev.status = prev.status === 'added' ? 'temporary' : 'removed';
-        }
+        // A rename continues the history of the old path under the new name.
+        const before = f.oldPath && agg.has(f.oldPath) ? agg.get(f.oldPath) : null;
+        if (before) agg.delete(f.oldPath);
+        const prev = before || agg.get(f.path);
+        if (!prev) { agg.set(f.path, { ...f, existedBefore: f.status !== 'added' }); continue; }
+        prev.additions += f.additions;
+        prev.deletions += f.deletions;
+        prev.binary = prev.binary || f.binary;
+        if (before) { prev.oldPath = prev.oldPath || f.oldPath; prev.path = f.path; }
+        // Net status: what happened to the file between the start and the end of the range.
+        if (f.status === 'removed') prev.status = prev.existedBefore ? 'removed' : 'temporary';
+        else if (prev.status === 'removed' || prev.status === 'temporary') prev.status = prev.existedBefore ? 'modified' : 'added';
+        else if (before && prev.existedBefore) prev.status = 'renamed';
+        agg.set(prev.path, prev);
       }
     }
-    files = [...agg.values()].filter((f) => f.status !== 'temporary');
+    files = [...agg.values()].filter((f) => f.status !== 'temporary').map(({ existedBefore, ...f }) => f);
   }
   const counted = files.filter((f) => !isLockfile(f.path));
   const adds = counted.reduce((s, f) => s + (f.additions || 0), 0);
@@ -674,7 +706,10 @@ export function summarizeRange({ commits, netFiles, commitFiles, moduleOf }) {
   const reasons = commits.map((c) => ({ sha: c.sha, reason: extractReason(c.message) })).filter((r) => r.reason);
   const notAnalyzed = [];
   if (missingFiles.length) notAnalyzed.push(`File details were not loaded for ${plural(missingFiles.length, 'commit')}, so the file list may be incomplete.`);
-  if (netFiles && netFiles.length >= 300) notAnalyzed.push('GitHub returns at most 300 files for a comparison; additional files were not analysed.');
+  if (diverged) notAnalyzed.unshift(`The two commits are on different lines of history${diverged.mergeBase ? ` (they split at ${diverged.mergeBase.slice(0, 7)})` : ''}. This covers only the commits on the end commit's side; ${plural(diverged.onlyInBase, 'commit')} on the start commit's side ${diverged.onlyInBase === 1 ? 'is' : 'are'} not included, and file changes are measured from the point where the two lines split.`);
+  if (netCapped && netFiles && netFiles.length >= 300) notAnalyzed.push('GitHub returns at most 300 files for a comparison; additional files were not analysed.');
+  const lockfiles = files.filter((f) => isLockfile(f.path));
+  if (lockfiles.length) notAnalyzed.push(`${plural(lockfiles.length, 'lockfile')} (${listNames(lockfiles.map((f) => f.path), 3)}) ${lockfiles.length === 1 ? 'is' : 'are'} listed but left out of the line counts.`);
   const binaries = files.filter((f) => f.binary);
   if (binaries.length) notAnalyzed.push(`${plural(binaries.length, 'binary file')} could not be read as text.`);
 
@@ -1729,7 +1764,7 @@ export function topicOf(question, entities = {}) {
   let q = String(question || '');
   for (const f of entities.files || []) q = q.replace(new RegExp(f.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), ' ');
   q = q.replace(/\b[0-9a-f]{7,40}\b/gi, ' ');
-  const filler = /\b(when|was|were|is|are|the|a|an|feature|functionality|function|added|add|introduced|introduce|created|create|implemented|implement|first|which|what|commit|commits|who|why|did|does|do|in|this|that|repo|repository|project|code|codebase|changed|change|changes|modified|updated|last|latest|removed|deleted|support|for|of|to|it|its|by|made|make|done|ever|there|any|how|where|file|files|module|please|tell|me|about|show|find|logic|part|parts|section|defined|define|located|implemented|handled|handle|lives?|stored|written|kept|happen|happens|used|they|we|choose|chose|use|using|decide|decided)\b/gi;
+  const filler = /\b(when|was|were|is|are|the|a|an|feature|functionality|function|added|add|introduced|introduce|created|create|implemented|implement|first|which|what|commit|commits|who|why|did|does|do|in|this|that|repo|repository|project|code|codebase|changed|change|changes|modified|updated|last|latest|removed|deleted|support|for|of|to|it|its|by|made|make|done|ever|there|any|how|where|file|files|module|please|tell|me|about|show|find|logic|part|parts|section|defined|define|located|implemented|handled|handle|lives?|stored|written|kept|happen|happens|used|they|we|choose|chose|use|using|decide|decided|here|selected|selection|these|those|them|chosen|picked|wrote|written|write|built|authored|purpose|responsibility|responsible|role|contain|contains|and|or|on|with|as|at|from|into|be|been|has|have|had|also|again|back|brought|bring|happened|later|then|still|exist|exists)\b/gi;
   return q.replace(filler, ' ').replace(/[^\w\s./-]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -2164,18 +2199,20 @@ export function learningPath({ tree, deps, contents, commits, order, bySha, comm
     if (hot.length) steps.push({ title: 'Know where change happens', text: `These files change most often, so new work will probably touch them: ${hot.map((h) => `\`${h.path}\` (${h.commits} commits)`).join(', ')}.`, files: hot.map((h) => h.path) });
   }
 
-  // History tour: first commit and the merges that shaped the project.
-  const first = order[order.length - 1];
-  const merges = order.filter((c) => c.parents.length > 1).slice(0, 4).reverse();
+  // History tour: the first commit, then the merges that brought in the most work (shown oldest first).
+  const when = (c) => Date.parse(c.authorDate) || 0;
+  const first = order.filter((c) => !c.parents.length).sort((a, b) => when(a) - when(b))[0] || order[order.length - 1];
+  const merges = order.filter((c) => c.parents.length > 1)
+    .map((c) => ({ commit: c, info: describeMerge(bySha, order, c) }))
+    .sort((a, b) => (b.info?.brought.length || 0) - (a.info?.brought.length || 0))
+    .slice(0, 4)
+    .sort((a, b) => when(a.commit) - when(b.commit));
   if (first) {
-    const tour = merges.map((m) => {
-      const info = describeMerge(bySha, order, m);
-      return `${info?.from ? `\`${info.from}\`` : 'a branch'}${info?.pr ? ` (PR #${info.pr})` : ''}: [[c:${m.sha}]]`;
-    });
+    const tour = merges.map(({ commit: m, info }) => `${info?.from ? `\`${info.from}\`` : 'a branch'}${info?.pr ? ` (PR #${info.pr})` : ''}, ${plural(info?.brought.length || 0, 'commit')}: [[c:${m.sha}]]`);
     steps.push({
       title: 'Take a short tour of the history',
-      text: `It began with [[c:${first.sha}]] “${cleanSubject(first.message, first.parents.length)}”.${tour.length ? ` Key merges: ${tour.join('; ')}.` : ''} Open them in the History tab to see how the project grew.`,
-      commits: [first.sha, ...merges.map((m) => m.sha)],
+      text: `It began with [[c:${first.sha}]] “${cleanSubject(first.message, first.parents.length)}”.${tour.length ? ` The biggest merges, oldest first: ${tour.join('; ')}.` : ''} Open them in the History tab to see how the project grew.`,
+      commits: [first.sha, ...merges.map((m) => m.commit.sha)],
     });
   }
   return steps;
@@ -2348,6 +2385,15 @@ export function createChatEngine(kb) {
     const out = [];
     if (intent === 'who') {
       out.push(`${c(commit.sha)} was written by **${commit.author.name}** on ${date(commit.authorDate)}${commit.committer?.name && commit.committer.name !== commit.author.name ? ` and committed by ${commit.committer.name}` : ''}.`);
+    } else if (intent === 'branches') {
+      const def = kb.snap.branches.find((b) => b.isDefault);
+      out.push(branches.length
+        ? `${c(commit.sha)} “${subj(commit)}” is contained in ${plural(branches.length, 'branch', 'branches')}: ${branches.map((b) => `\`${b}\``).join(', ')}.${def ? (branches.includes(def.name) ? ` It is part of the default branch \`${def.name}\`.` : ` It has **not** been merged into the default branch \`${def.name}\`.`) : ''}`
+        : `${c(commit.sha)} is not reachable from any current branch (only from a tag or a deleted branch).`);
+      if (origin) out.push(`It was made on \`${origin.branch}\`${origin.deleted ? ', a branch that has since been merged and deleted' : ''}.`);
+      const parentsText = commit.parents.map((p) => c(p)).join(' and ');
+      if (commit.parents.length) out.push(`${commit.parents.length > 1 ? 'Parents' : 'Parent'}: ${parentsText}.`);
+      return out.join('\n\n');
     } else if (intent === 'when_added' || intent === 'last_changed') {
       out.push(`${c(commit.sha)} was made on **${date(commit.authorDate)}** by ${commit.author.name}.`);
     } else if (intent === 'why') {
@@ -2372,7 +2418,7 @@ export function createChatEngine(kb) {
     const commits = rangeCommits(kb.bySha, kb.order, base.sha, head.sha);
     let net = null;
     try { net = (await kb.compare(base.sha, head.sha))?.files || null; } catch { /* fall back to per-commit files */ }
-    const rs = summarizeRange({ commits, netFiles: net, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf });
+    const rs = summarizeRange({ commits, netFiles: net, commitFiles: kb.commitFiles, moduleOf: kb.deps?.moduleOf, diverged: rangeDivergence(kb.bySha, base.sha, head.sha), netCapped: kb.snap.mode === 'api' });
     if (rs.empty) return `There are no commits between ${c(base.sha)} and ${c(head.sha)}. ${rs.summary}`;
     if (intent === 'who') {
       return `Between ${c(base.sha)} and ${c(head.sha)} (${plural(commits.length, 'commit')}), the authors were: ${rs.stats.authors.map(([n, k]) => `**${n}** (${k})`).join(', ')}.\n\n${commits.slice(0, 8).map((x) => `- ${line(x)}`).join('\n')}`;
@@ -2422,6 +2468,22 @@ export function createChatEngine(kb) {
         ? `Reasons stated in commits that changed ${m(id)}:\n${reasons.slice(0, 5).map((r) => `- “${r.reason}” — ${c(r.sha)}`).join('\n')}`
         : `None of the ${plural(touching.length, 'commit')} that changed ${m(id)} explains **why** in its message, so the repository doesn't answer that.`;
     }
+    if (intent === 'what_changed') {
+      // "What changed in this module (over time)?" → its history, oldest first, and the files changed most.
+      if (!touching.length) return `No commit in the loaded history changed ${m(id)}.`;
+      const sorted = [...touching].sort(byDateAsc);
+      const people = new Map();
+      const perFile = new Map();
+      for (const x of touching) {
+        people.set(x.author.name, (people.get(x.author.name) || 0) + 1);
+        for (const y of kb.commitFiles?.[x.sha] || []) if (deps.moduleOf(y.path) === id && !isLockfile(y.path)) perFile.set(y.path, (perFile.get(y.path) || 0) + 1);
+      }
+      const busiest = [...perFile.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      out.push(`**How ${m(id)} changed** — ${plural(touching.length, 'commit')} by ${[...people.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([n, k]) => `**${n}** (${k})`).join(', ')}, from ${date(sorted[0].authorDate)} to ${date(sorted.at(-1).authorDate)}.`);
+      out.push(`${sorted.length > 12 ? 'First 12 commits' : 'Commits'}, oldest first:\n${sorted.slice(0, 12).map((x) => `- ${line(x)}`).join('\n')}${sorted.length > 12 ? `\n- …and ${sorted.length - 12} more, the latest being ${line(sorted.at(-1))}` : ''}`);
+      if (busiest.length) out.push(`Files changed most often: ${busiest.map(([p, k]) => `${f(p)} (${k})`).join(', ')}.`);
+      return out.join('\n\n');
+    }
     out.push(`**Module ${m(id)}** — ${mod.description}`);
     out.push(`Files (${mod.files.length}): ${mod.files.slice(0, 8).map(f).join(', ')}${mod.files.length > 8 ? ', …' : ''}`);
     if (touching.length) {
@@ -2438,7 +2500,25 @@ export function createChatEngine(kb) {
     const removed = [...hist].sort(byDateAsc).reverse().find((cm) => (kb.commitFiles[cm.sha] || []).some((x) => x.path === path && x.status === 'removed'));
     const exists = kb.snap.tree.some((t) => t.path === path);
     if (!hist.length) return `I found no commit in the loaded history that touches ${f(path)}.`;
-    if (intent === 'when_added') return added ? `${f(path)} was added in ${line(added)}.${nonMergeHist.length > 1 ? ` It has been changed in ${plural(nonMergeHist.length - 1, 'later commit')} since.` : ''}` : `The loaded history does not include the commit that created ${f(path)}. The oldest commit touching it is ${line([...hist].sort(byDateAsc)[0])}.`;
+    if (intent === 'when_added') {
+      if (added) return `${f(path)} was added in ${line(added)}.${nonMergeHist.length > 1 ? ` It has been changed in ${plural(nonMergeHist.length - 1, 'later commit')} since.` : ''}`;
+      // Not added under this name: follow renames back to the file it used to be.
+      let name = path;
+      const moves = [];
+      for (let hop = 0; hop < 12; hop++) {
+        const move = kb.order.filter((cm) => cm.parents.length < 2 && (kb.commitFiles[cm.sha] || []).some((x) => x.path === name && x.oldPath && x.oldPath !== name)).sort(byDateAsc)[0];
+        if (!move) break;
+        const from = kb.commitFiles[move.sha].find((x) => x.path === name).oldPath;
+        moves.push({ commit: move, from, to: name });
+        name = from;
+      }
+      const born = moves.length ? kb.order.filter((cm) => cm.parents.length < 2 && (kb.commitFiles[cm.sha] || []).some((x) => x.path === name && x.status === 'added')).sort(byDateAsc)[0] : null;
+      if (moves.length) {
+        const last = moves[0];
+        return `${f(path)} got its current name in ${line(last.commit)}, which moved it from \`${last.from}\`.${born ? ` The file was first created as \`${name}\` in ${line(born)}.` : ' The loaded history does not include the commit that first created it.'}`;
+      }
+      return `The loaded history does not include the commit that created ${f(path)}. The oldest commit touching it is ${line([...hist].sort(byDateAsc)[0])}.`;
+    }
     if (intent === 'when_removed') return removed ? `${f(path)} was deleted in ${line(removed)}.` : exists ? `${f(path)} has not been deleted — it still exists on the default branch.` : `I could not find the commit that deleted ${f(path)}.`;
     if (intent === 'last_changed') return `${f(path)} was last changed in ${line(nonMergeHist[0] || hist[0])}.`;
     if (intent === 'who') {
@@ -2470,28 +2550,77 @@ export function createChatEngine(kb) {
     return { commits: strong.map((h) => kb.bySha.get(h.id)), files, matched: [...new Set(strong.flatMap((h) => h.matched))] };
   }
 
-  async function answerTopic(topic, intent) {
+  /**
+   * How well a commit message / path covers the topic words.
+   * Short topics need every word; longer ones need about two thirds.
+   */
+  function topicCoverage(topic) {
+    const words = expandQuery(topic).base;
+    const need = words.length >= 3 ? Math.ceil(words.length * 0.67) : words.length;
+    const covers = (tokens) => words.length > 0 && words.filter((w) => tokens.includes(w)).length >= need;
+    return { words, covers };
+  }
+
+  /** The kind of action a question or a commit subject is about. */
+  function actionOf(text) {
+    const t = String(text).toLowerCase();
+    if (/\b(remov|delet|drop)\w*/.test(t)) return 'remove';
+    if (/\b(renam|mov)(e|ed|es|ing)\b/.test(t)) return 'move';
+    if (/\b(chose|chosen|choose|picked|selected|prefer\w*|instead of|switch\w*|migrat\w*|adopt\w*|replac\w*|use|used|using)\b/.test(t)) return 'choose';
+    if (/\b(add|adds|added|adding|introduc\w*|creat\w*|implement\w*|support\w*|new)\b/.test(t)) return 'add';
+    if (/\b(fix\w*|bug)\b/.test(t)) return 'fix';
+    if (/\b(chang|updat|modif|refactor)\w*/.test(t)) return 'change';
+    return null;
+  }
+
+  /** The most distinctive word of a topic as the user typed it (for searching code text). */
+  function searchTerm(topic) {
+    const raw = String(topic).match(/[A-Za-z_][A-Za-z0-9_]{3,}/g) || [];
+    return raw.sort((a, b) => b.length - a.length)[0] || null;
+  }
+
+  async function answerTopic(topic, intent, opts = {}) {
     const { commits, files } = searchTopic(topic);
+    const nothing = `I searched every commit message, changed file name${kb.contents ? ' and the source code' : ''} for “${topic}” and **found nothing**. The repository doesn't seem to contain it, so I can't answer without guessing.`;
     if (!commits.length && !files.length) {
-      return `I searched every commit message, changed file name${kb.contents ? ' and the source code' : ''} for “${topic}” and **found nothing**. The repository doesn't seem to contain it, so I can't answer without guessing.`;
+      // Last resort (Git engine only): look for the text inside the changes themselves.
+      const term = intent === 'when_added' && kb.searchCode ? searchTerm(topic) : null;
+      const hits = term ? await kb.searchCode(term).catch(() => []) : [];
+      const first = hits.map((sha) => kb.bySha.get(sha)).filter(Boolean).sort(byDateAsc)[0];
+      if (first) return `No commit message or file name mentions “${topic}”, but the text \`${term}\` first appears in the code changed by ${line(first)}.`;
+      return nothing;
     }
     const sorted = [...commits].sort(byDateAsc);
+    const { words, covers } = topicCoverage(topic);
     if (intent === 'when_added') {
       // Evidence, strongest first:
       //  a) commit messages that mention ALL the topic words (or most, for long topics)
       //  b) the commit that created a file whose PATH matches the topic
-      //  c) the best BM25 matches over messages + changed files
-      const words = expandQuery(topic).base;
-      const need = words.length >= 3 ? Math.ceil(words.length * 0.67) : words.length;
-      const covers = (tokens) => words.filter((w) => tokens.includes(w)).length >= need;
+      //  c) (Git engine) the first commit whose changes contain the word
+      //  d) otherwise: say that nothing clearly introduces it, and list the closest matches
       const byMessage = kb.order.filter((x) => x.parents.length < 2 && covers(tokenize(x.message))).sort(byDateAsc);
-      const pathFiles = kb.snap.tree.map((t) => t.path).filter((p) => covers(tokenize(p)));
-      const byPath = pathFiles.map((p) => kb.order.filter((cm) => (kb.commitFiles?.[cm.sha] || []).some((x) => x.path === p && x.status === 'added')).sort(byDateAsc)[0]).filter(Boolean).sort(byDateAsc);
-      const first = byMessage[0] || byPath[0] || sorted.filter((x) => x.parents.length < 2)[0] || sorted[0];
-      const how = byMessage[0] === first ? 'its message mentions it' : byPath[0] === first ? 'it created a file whose name matches' : 'it is the closest match in messages and changed files';
-      const out = [`The earliest commit about “${topic}” is ${line(first)} — ${how}.`];
+      const pathFiles = [...new Set([...kb.snap.tree.map((t) => t.path), ...Object.values(kb.commitFiles || {}).flatMap((fl) => fl.map((x) => x.path))])].filter((p) => covers(tokenize(p)));
+      const byPath = pathFiles.map((p) => kb.order.filter((cm) => cm.parents.length < 2 && (kb.commitFiles?.[cm.sha] || []).some((x) => x.path === p && x.status === 'added')).sort(byDateAsc)[0]).filter(Boolean).sort(byDateAsc);
+      let first = [byMessage[0], byPath[0]].filter(Boolean).sort(byDateAsc)[0] || null;
+      let how = first && first === byMessage[0] ? 'its message mentions it' : 'it created a file whose name matches';
+      if (first && byMessage[0] && byPath[0] && byMessage[0] !== byPath[0] && first === byPath[0]) how = 'it created a file whose name matches (the first message that mentions it comes later)';
+      if (!first && kb.searchCode) {
+        const term = searchTerm(topic);
+        const hits = term ? await kb.searchCode(term).catch(() => []) : [];
+        first = hits.map((sha) => kb.bySha.get(sha)).filter(Boolean).sort(byDateAsc)[0] || null;
+        how = `the text \`${term}\` first appears in the code it changed`;
+      }
+      if (!first) {
+        const close = sorted.filter((x) => x.parents.length < 2).slice(0, 4);
+        return `I could not find a commit that clearly introduces “${topic}” — no commit message or file name matches all of it, so I won't name one. The closest matches are:\n${close.map((x) => `- ${line(x)}`).join('\n')}${files.length ? `\n\nFiles that match today: ${files.slice(0, 5).map(f).join(', ')}.` : ''}`;
+      }
+      const out = [opts.lead === 'who'
+        ? `**${first.author.name}** introduced “${topic}” in ${line(first)} — ${how}.`
+        : `The earliest commit about “${topic}” is ${line(first)} — ${how}.`];
       const addedHere = (kb.commitFiles?.[first.sha] || []).filter((x) => x.status === 'added' && !isLockfile(x.path));
       if (addedHere.length) out.push(`It added ${addedHere.slice(0, 5).map((x) => f(x.path)).join(', ')}${addedHere.length > 5 ? ', …' : ''}.`);
+      const origin = kb.origin.get(first.sha);
+      if (origin && !kb.snap.branches.find((b) => b.isDefault && b.name === origin.branch)) out.push(`It was made on the \`${origin.branch}\` branch${origin.deleted ? ' (since deleted)' : ''}.`);
       // Related = other commits whose message mentions at least one topic word.
       const mentions = (x) => tokenize(x.message).some((t) => words.includes(t));
       const later = [...new Set([...byMessage, ...sorted.filter(mentions)])].filter((x) => x.sha !== first.sha && x.parents.length < 2).sort(byDateAsc).slice(0, 4);
@@ -2504,8 +2633,23 @@ export function createChatEngine(kb) {
       return last ? `The most recent commit about “${topic}” is ${line(last)}.` : `No commit mentions “${topic}”, but these files match: ${files.slice(0, 5).map(f).join(', ')}.`;
     }
     if (intent === 'when_removed') {
-      const rem = sorted.filter((x) => /\b(remove|delete|drop)/i.test(x.message)).at(-1);
-      return rem ? `The commit that removed “${topic}” looks like ${line(rem)}.` : `I found commits about “${topic}” but none that removes it:\n${sorted.slice(-4).map((x) => `- ${line(x)}`).join('\n')}`;
+      // Strongest evidence: a commit that really deleted a file whose path matches the topic.
+      const pathHit = (pth) => tokenize(pth).some((t) => words.includes(t));
+      const deletions = [];
+      for (const cm of kb.order) {
+        if (cm.parents.length > 1) continue;
+        for (const x of kb.commitFiles?.[cm.sha] || []) if (x.status === 'removed' && pathHit(x.path)) deletions.push({ cm, path: x.path });
+      }
+      deletions.sort((a, b) => byDateAsc(a.cm, b.cm));
+      if (deletions.length) {
+        const out = deletions.slice(0, 4).map(({ cm, path }) => {
+          const back = kb.order.filter((y) => y.parents.length < 2 && Date.parse(y.authorDate) > Date.parse(cm.authorDate) && (kb.commitFiles?.[y.sha] || []).some((x) => x.path === path && x.status === 'added')).sort(byDateAsc)[0];
+          return `- ${f(path)} was deleted in ${line(cm)}.${back ? ` It was added again in ${line(back)}.` : kb.snap.tree.some((t) => t.path === path) ? '' : ' It has not come back.'}`;
+        });
+        return `Deletions that match “${topic}”:\n${out.join('\n')}`;
+      }
+      const rem = sorted.filter((x) => /\b(remove|delete|drop)/i.test(x.message) && covers(tokenize(x.message))).at(-1);
+      return rem ? `No file with that name was deleted, but this commit message says it removed “${topic}”: ${line(rem)}.` : `I found commits about “${topic}” but none that removes it:\n${sorted.slice(-4).map((x) => `- ${line(x)}`).join('\n')}`;
     }
     if (intent === 'who') {
       const counts = new Map();
@@ -2513,10 +2657,25 @@ export function createChatEngine(kb) {
       return `Commits about “${topic}” were made by ${[...counts.entries()].sort((a, b) => b[1] - a[1]).map(([n, k]) => `**${n}** (${k})`).join(', ')}:\n${sorted.slice(0, 6).map((x) => `- ${line(x)}`).join('\n')}`;
     }
     if (intent === 'why') {
-      const reasons = commits.map((x) => ({ sha: x.sha, reason: extractReason(x.message) })).filter((r) => r.reason);
-      return reasons.length
-        ? `Reasons stated in commits about “${topic}”:\n${reasons.slice(0, 5).map((r) => `- “${r.reason}” — ${c(r.sha)}`).join('\n')}`
-        : `I found ${plural(commits.length, 'commit')} about “${topic}”, but **none of their messages explains why**, so the repository doesn't answer this and I won't guess. The messages only say:\n${sorted.slice(0, 4).map((x) => `- ${line(x)}`).join('\n')}`;
+      // A reason counts only when it comes from a commit that is really about the topic:
+      // its message (or the files it touched) must cover the topic words. A loosely
+      // related commit's reason would be an invented answer.
+      const about = commits.filter((x) => x.parents.length < 2 && (covers(tokenize(x.message)) || covers((kb.commitFiles?.[x.sha] || []).flatMap((y) => tokenize(y.path)))));
+      const reasons = about.map((x) => ({ commit: x, reason: extractReason(x.message) })).filter((r) => r.reason);
+      // A stated reason answers the question only when that commit did the thing asked about:
+      // its subject line names the topic and its verb fits the question's ("added", "removed", "chosen"…).
+      const want = actionOf(opts.question || '');
+      const direct = reasons.filter((r) => {
+        const subject = subj(r.commit);
+        if (!covers(tokenize(subject))) return false;
+        const did = actionOf(subject);
+        return !want || did === want || (want === 'choose' && did === 'add');
+      });
+      const quote = (r) => `- ${c(r.commit.sha)} “${subj(r.commit)}” says: “${r.reason}”`;
+      if (direct.length) return `Reason stated in the commit message${direct.length > 1 ? 's' : ''} about “${topic}”:\n${direct.slice(0, 4).map(quote).join('\n')}`;
+      if (reasons.length) return `**No commit message directly explains that**, so I won't give a reason for “${topic}”. The closest commits state a reason only for their own change (quoted exactly):\n${reasons.slice(0, 4).map(quote).join('\n')}`;
+      if (about.length) return `I found ${plural(about.length, 'commit')} about “${topic}”, but **none of their messages explains why**, so the repository doesn't answer this and I won't guess. The messages only say:\n${[...about].sort(byDateAsc).slice(0, 4).map((x) => `- ${line(x)}`).join('\n')}`;
+      return `**The repository does not contain enough information to answer that.** No commit message is clearly about “${topic}”, so there is no stated reason to quote and I won't guess.${sorted.length ? ` The closest commits I found only say:\n${sorted.slice(0, 3).map((x) => `- ${line(x)}`).join('\n')}` : ''}`;
     }
     const out = [];
     if (commits.length) out.push(`Commits about “${topic}” (oldest first):\n${sorted.slice(0, 8).map((x) => `- ${line(x)}`).join('\n')}`);
@@ -2544,12 +2703,15 @@ export function createChatEngine(kb) {
     const days = new Map();
     for (const x of order) { const d = String(x.authorDate).slice(0, 10); days.set(d, (days.get(d) || 0) + 1); }
     const busiest = [...days.entries()].sort((a, b) => b[1] - a[1])[0];
+    const byAge = [...order].sort(byDateAsc);
     return [
       `**${kb.snap.repo.fullName}** in numbers:`,
       `- ${plural(order.length, 'commit')} loaded (${plural(merges, 'merge')}) across ${plural(kb.snap.branches.length, 'branch', 'branches')}${kb.snap.tags.length ? ` and ${plural(kb.snap.tags.length, 'tag')}` : ''}`,
       `- ${plural(kb.snap.tree.length, 'file')} on \`${kb.snap.repo.defaultBranch}\``,
-      `- ${plural(people.length, 'contributor')}: ${people.slice(0, 4).map((p) => `${p.name} (${p.commits + p.merges})`).join(', ')}`,
-      busiest ? `- Busiest day: ${date(busiest[0])} with ${plural(busiest[1], 'commit')}` : '',
+      `- First commit: ${line(byAge[0])}`,
+      `- Latest commit: ${line(byAge.at(-1))}`,
+      `- ${plural(people.length, 'contributor')}: ${people.slice(0, 5).map((p) => `${p.name} (${p.commits + p.merges}, latest ${c(p.last.sha)})`).join(', ')}`,
+      busiest ? `- Busiest day: ${date(busiest[0])} with ${plural(busiest[1], 'commit')}, e.g. ${c(order.find((x) => String(x.authorDate).slice(0, 10) === busiest[0]).sha)}` : '',
     ].filter(Boolean).join('\n');
   }
 
@@ -2558,22 +2720,55 @@ export function createChatEngine(kb) {
     return `${plural(people.length, 'person', 'people')} contributed:\n${people.map((p) => `- **${p.name}** — ${plural(p.commits, 'commit')}${p.merges ? `, ${plural(p.merges, 'merge')}` : ''}, +${p.additions}/−${p.deletions} lines, active on ${plural(p.activeDays, 'day')}${p.modules[0] ? `, mostly in ${m(p.modules[0].id)}` : ''} (latest: ${c(p.last.sha)})`).join('\n')}`;
   }
 
-  function answerBranches(ent) {
+  /** Every merge commit with the branch name its message gives (also for branches that were deleted). */
+  function mergeList() {
+    return kb.order.filter((x) => x.parents.length > 1).map((x) => ({ commit: x, info: describeMerge(kb.bySha, kb.order, x) })).filter((x) => x.info);
+  }
+
+  /** Names of branches that were merged and no longer exist, mentioned in a question. */
+  function goneBranchesIn(question) {
+    const live = new Set(kb.snap.branches.map((b) => b.name));
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return [...new Set(mergeList().map((x) => x.info.from).filter((n) => n && !live.has(n)))]
+      .filter((n) => new RegExp(`(^|[^\\w/-])${esc(n)}($|[^\\w/-])`, 'i').test(question));
+  }
+
+  function answerBranches(ent, question = '') {
     const def = kb.snap.branches.find((b) => b.isDefault) || kb.snap.branches[0];
     const inDefault = ancestors(kb.bySha, [def.sha]);
+    const merges = mergeList();
+    const mergeOf = (name) => merges.filter((x) => x.info.from === name).sort((a, b) => byDateAsc(a.commit, b.commit)).at(-1);
+    const mergeText = (x) => `merged in ${line(x.commit)}${x.info.pr ? ` (pull request #${x.info.pr})` : ''}, bringing in ${plural(x.info.brought.length, 'commit')}`;
     const describe = (b) => {
       const own = rangeCommits(kb.bySha, kb.order, def.sha, b.sha);
       const merged = inDefault.has(b.sha);
-      return `- \`${b.name}\`${b.isDefault ? ' (default)' : ''} → ${c(b.sha)}${b.isDefault ? '' : merged ? ' — fully merged into the default branch' : ` — **not merged**: ${plural(own.length, 'commit')} only on this branch`}`;
+      const via = merged && !b.isDefault ? mergeOf(b.name) : null;
+      return `- \`${b.name}\`${b.isDefault ? ' (default)' : ''} → ${c(b.sha)}${b.isDefault ? '' : merged ? ` — fully merged into the default branch${via ? ` (${mergeText(via)})` : ''}` : ` — **not merged**: ${plural(own.length, 'commit')} only on this branch`}`;
     };
+    // Branches that were merged and then deleted are known only from merge messages.
+    const live = new Set(kb.snap.branches.map((b) => b.name));
+    const gone = [...new Set(merges.map((x) => x.info.from).filter((n) => n && !live.has(n)))];
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const named = gone.filter((n) => new RegExp(`(^|[^\\w/-])${esc(n)}($|[^\\w/-])`, 'i').test(question));
+    if (named.length) {
+      return named.map((n) => {
+        const x = mergeOf(n);
+        return `The branch \`${n}\` no longer exists. It was ${mergeText(x)}:\n${x.info.brought.slice(0, 8).map((y) => `  - ${line(y)}`).join('\n')}`;
+      }).join('\n\n');
+    }
     if (ent.branches.length) {
       return ent.branches.map((name) => {
         const b = kb.snap.branches.find((x) => x.name === name);
         const own = rangeCommits(kb.bySha, kb.order, def.sha, b.sha);
-        return `${describe(b)}${own.length ? `\n${own.slice(0, 6).map((x) => `  - ${line(x)}`).join('\n')}` : ''}`;
+        const via = inDefault.has(b.sha) && !b.isDefault ? mergeOf(name) : null;
+        const brought = via ? via.info.brought : own;
+        return `${describe(b)}${brought.length ? `\n${brought.slice(0, 6).map((x) => `  - ${line(x)}`).join('\n')}` : ''}`;
       }).join('\n\n');
     }
-    return `The repository has ${plural(kb.snap.branches.length, 'branch', 'branches')}:\n${kb.snap.branches.map(describe).join('\n')}`;
+    if (/\bmerged?\b/i.test(question) && !/\b(not|un)\s*-?merged\b/i.test(question) && merges.length && !/\bwhich branches\b/i.test(question)) {
+      return `${plural(merges.length, 'merge')} in the loaded history (newest first):\n${merges.slice(0, 10).map((x) => `- ${c(x.commit.sha)} merged ${x.info.from ? `\`${x.info.from}\`` : 'another line of work'} — ${x.commit.author.name}, ${date(x.commit.authorDate)}, ${plural(x.info.brought.length, 'commit')} brought in`).join('\n')}`;
+    }
+    return `The repository has ${plural(kb.snap.branches.length, 'branch', 'branches')}:\n${kb.snap.branches.map(describe).join('\n')}${gone.length ? `\n\nMerged earlier and since deleted: ${gone.slice(0, 8).map((n) => `\`${n}\` (${c(mergeOf(n).commit.sha)})`).join(', ')}.` : ''}`;
   }
 
   async function answerOverview() {
@@ -2593,6 +2788,15 @@ export function createChatEngine(kb) {
   }
 
   function answerGitHelp(question) {
+    // "How do I undo a commit?" → the matching step-by-step fix from the Git Academy list.
+    if (/^how\b|\bundo\b|\bfix\b/i.test(question)) {
+      const want = tokenize(question);
+      const scored = FIXES.map((x) => ({ x, n: tokenize(x.problem).filter((t) => want.includes(t)).length })).sort((a, b) => b.n - a.n);
+      if (scored[0]?.n >= 2) {
+        const pick = scored.filter((s) => s.n === scored[0].n).slice(0, 2);
+        return `${pick.map(({ x }) => `**${x.problem}**\n${x.steps.map((st) => `- \`${st.cmd}\` — ${st.what}`).join('\n')}${x.warning ? `\n_${x.warning}_` : ''}`).join('\n\n')}\n\nWant more? The **Git Academy** page has short lessons and quizzes.`;
+      }
+    }
     const term = lookupTerm(question);
     if (!term) return null;
     const out = [`**${term.term}** — ${term.short}`];
@@ -2639,6 +2843,9 @@ export function createChatEngine(kb) {
     const q = String(question || '').trim();
     if (!q) return { text: helpText(), intent: 'help' };
     await kb.ensureIndex?.();
+    // Module and "what depends on what" questions need the dependency model and the source text,
+    // even when the user opens the chat before the Dependency map tab.
+    if (!kb.deps && kb.ensureDeps) await kb.ensureDeps().catch(() => null);
     const intents = detectIntents(q);
     let intent = intents[0]?.intent || 'search';
     const ent = extractEntities(q, known());
@@ -2647,12 +2854,30 @@ export function createChatEngine(kb) {
     if (intent === 'greet') return { text: `Hi! ${helpText()}`, intent };
     if (intent === 'help') return { text: helpText(), intent };
     // Git concept questions ("what is a rebase?") unless they clearly point at this repo.
-    if (intent === 'git_help' || (/^(what|explain)\b/i.test(q) && lookupTerm(q) && !ent.shas.length && !ent.files.length && !selection && !/\b(this|the) (repo|project)\b/i.test(q) && tokenize(topic).length <= 2)) {
+    // "What does this commit do?" or "What is this repository about?" are about THIS repository, not Git in general.
+    const pointsHere = /\b(this|that|these|those|selected|here|its)\b/i.test(q) || /\bthe (repo|repository|project|codebase|app)\b/i.test(q)
+      || ent.shas.length > 0 || ent.files.length > 0 || ent.branches.length > 0 || ent.authors.length > 0
+      || (/\bbranch/i.test(q) && goneBranchesIn(q).length > 0);
+    if (!pointsHere && (intent === 'git_help' || (/^(what|explain)\b/i.test(q) && lookupTerm(q) && !selection && tokenize(topic).length <= 2))) {
       const g = answerGitHelp(q);
       if (g) return { text: g, intent: 'git_help' };
     }
+    if (intent === 'git_help') intent = intents.find((x) => x.intent !== 'git_help')?.intent || (/\b(repo|repository|project|codebase)\b/i.test(q) && !selection ? 'overview' : 'what_changed');
     // Secondary intent: "who added X" → who; "when ... added" → when_added
     if (intent === 'what_changed' && intents.some((x) => x.intent === 'depends' && x.score >= 3)) intent = 'depends';
+    // "Who added the retry helper?" is really "which commit introduced it" — the answer names the author.
+    // ("Who wrote most of the frontend?" is about ownership instead, so "most" and module names are left alone.)
+    const whoAdded = intent === 'who' && !/\bmost\b/i.test(q)
+      && (/\b(add(ed|s)?|introduc\w*|creat\w*|implement\w*|start(ed)?)\b/i.test(q) || (/\b(wrote|written|built)\b/i.test(q) && !ent.modules.length));
+    // A deleted branch is still a branch question ("what did the orders branch bring in?").
+    if (/\bbranch/i.test(q) && intent !== 'git_help' && !ent.shas.length && ['what_changed', 'search', 'who', 'find', 'purpose'].includes(intent)) intent = 'branches';
+
+    // "Which module is used the most?" — rank modules by how many others import them.
+    if (kb.deps && /\b(most|more)\b.*\b(depended|used|imported|relied|central|important)\b|\bcore modules?\b/i.test(q) && /\bmodules?|folders?|parts?|packages?\b/i.test(q)) {
+      const ranked = kb.deps.modules.filter((x) => x.usedBy.length).sort((a, b) => b.usedBy.length - a.usedBy.length || b.usedBy.reduce((s, u) => s + u.weight, 0) - a.usedBy.reduce((s, u) => s + u.weight, 0)).slice(0, 6);
+      if (ranked.length) return { text: `Modules that the most other modules depend on:\n${ranked.map((x) => `- ${m(x.id)} — used by ${x.usedBy.map((u) => m(u.id)).join(', ')} (e.g. ${f(x.usedBy[0].evidence[0].from)} → ${f(x.usedBy[0].evidence[0].to)})`).join('\n')}`, intent: 'depends' };
+      return { text: 'No module in this repository is imported by another module.', intent: 'depends' };
+    }
 
     // 1) Explicit commit IDs in the question
     if (ent.shas.length >= 2 && intent !== 'who') {
@@ -2661,14 +2886,30 @@ export function createChatEngine(kb) {
     }
     if (ent.shas.length === 1) return { text: await answerCommit(kb.bySha.get(ent.shas[0]), intent), intent };
 
+    // A selected commit and a question about its branches ("Which branches contain it?")
+    if (selection?.type === 'commit' && intent === 'branches' && !ent.branches.length && /\b(this|it|that|selected)\b/i.test(q) && kb.bySha.has(selection.sha)) {
+      return { text: await answerCommit(kb.bySha.get(selection.sha), 'branches'), intent };
+    }
     // 2) Named things: files, modules, branches, authors
-    if (intent === 'branches' && (/\bbranch/i.test(q) || ent.branches.length)) return { text: answerBranches(ent), intent: 'branches' };
+    if (intent === 'branches' && (/\bbranch/i.test(q) || ent.branches.length)) return { text: answerBranches(ent, q), intent: 'branches' };
     if (/\b(top|main|most active|all) contributors?\b|\bcontributors\b|\bwho (contributed|worked on (this|the) (repo|project))/i.test(q)) return { text: answerContributors(), intent: 'contributors' };
     if (intent === 'stats') return { text: answerStats(q, ent), intent };
     if (intent === 'overview') return { text: await answerOverview(), intent };
-    if (ent.files.length) return { text: answerFile(ent.files[0], intent === 'search' ? 'history' : intent), intent };
+    if (whoAdded && !selection && tokenize(topic).length && !ent.files.length) return { text: await answerTopic(topic, 'when_added', { lead: 'who' }), intent: 'who' };
+    if (ent.files.length) return { text: answerFile(ent.files[0], whoAdded ? 'when_added' : intent === 'search' ? 'history' : intent), intent };
+    // A file named loosely ("what does the mailer depend on?" → src/services/mailer.ts)
+    if (!ent.modules.length && ['depends', 'who', 'last_changed'].includes(intent)) {
+      const want = tokenize(topic);
+      const loose = want.length ? kb.snap.tree.map((t) => t.path).filter((p) => { const b = tokenize(p.slice(p.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')); return b.length && b.every((t) => want.includes(t)); }) : [];
+      if (loose.length === 1) return { text: answerFile(loose[0], intent), intent };
+    }
     if (ent.modules.length && kb.deps) {
       const id = pickModule(ent.modules);
+      // A "why" about something inside a module ("why was the vet cache added?") needs commits
+      // about that thing, not every reason ever given for the module.
+      const nameTokens = new Set(tokenize(id));
+      const extra = tokenize(topic).filter((t) => !nameTokens.has(t));
+      if (intent === 'why' && extra.length) return { text: await answerTopic(topic, 'why', { question: q }), intent };
       return { text: await answerModule(id, intent), intent };
     }
     if (ent.authors.length && (intent === 'who' || /\b(by|did|work|made|commits? of)\b/i.test(q))) {
@@ -2683,7 +2924,7 @@ export function createChatEngine(kb) {
     }
 
     // 3) Questions about the current selection ("what changed?", "who made it?")
-    const usesSelection = selection && (tokenize(topic).length === 0 || /\b(this|it|selected|these|that)\b/i.test(q));
+    const usesSelection = selection && (tokenize(topic).length === 0 || /\b(this|it|selected|selection|these|those|them|that|here)\b/i.test(q));
     if (usesSelection) {
       if (selection.type === 'commit') return { text: await answerCommit(kb.bySha.get(selection.sha), intent), intent };
       if (selection.type === 'range') return { text: await answerRange(kb.bySha.get(selection.base), kb.bySha.get(selection.head), intent), intent };
@@ -2692,8 +2933,23 @@ export function createChatEngine(kb) {
     }
 
     // 4) Free-text topic → the tool finds the evidence itself
-    if (tokenize(topic).length) return { text: await answerTopic(topic, intent), intent: intent === 'search' ? 'search' : intent };
+    if (tokenize(topic).length) {
+      // With something selected and nothing found for the words, describe the selection instead —
+      // but say so, and never for a "why": a reason from the selection would not be about the thing asked.
+      if (selection && intent !== 'why') {
+        const found = searchTopic(topic);
+        if (!found.commits.length && !found.files.length) {
+          const lead = `I found nothing in the repository about “${topic}”, so here is what you have selected:\n\n`;
+          if (selection.type === 'commit') return { text: lead + await answerCommit(kb.bySha.get(selection.sha), intent), intent };
+          if (selection.type === 'range') return { text: lead + await answerRange(kb.bySha.get(selection.base), kb.bySha.get(selection.head), intent), intent };
+          if (selection.type === 'module') return { text: lead + await answerModule(selection.id, intent), intent };
+          if (selection.type === 'file') return { text: lead + answerFile(selection.path, intent), intent };
+        }
+      }
+      return { text: await answerTopic(topic, intent, { question: q }), intent: intent === 'search' ? 'search' : intent };
+    }
 
+    if (/\b(repo|repository|project|codebase|app)\b/i.test(q) && ['purpose', 'search', 'find', 'what_changed'].includes(intent)) return { text: await answerOverview(), intent: 'overview' };
     if (intent === 'who') return { text: answerStats('contributors', ent), intent };
     if (intent === 'what_changed') {
       const recent = kb.order.slice(0, 8);
@@ -2733,17 +2989,40 @@ export function buildEvidence(kb, localText, extra = '') {
  */
 export function verifyReferences(text, kb) {
   const paths = new Set(kb.snap.tree.map((t) => t.path));
+  // Files that existed at any point in the loaded history are real references too.
+  const pastPaths = new Set();
+  for (const list of Object.values(kb.commitFiles || {})) for (const x of list) { pastPaths.add(x.path); if (x.oldPath) pastPaths.add(x.oldPath); }
+  const baseNames = new Set([...paths, ...pastPaths].map((p) => p.slice(p.lastIndexOf('/') + 1)));
+  const folders = new Set();
+  for (const p of [...paths, ...pastPaths]) { const parts = p.split('/'); for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join('/')); }
   const modules = new Set(kb.deps?.modules.map((x) => x.id) || []);
-  let invented = 0;
-  let out = String(text || '').replace(/\[?\b([0-9a-f]{7,40})\b\]?/g, (match, s) => {
+  const names = new Set([...kb.snap.branches.map((b) => b.name), ...(kb.snap.tags || []).map((t) => t.name)]);
+  const unknown = [];
+  let out = String(text || '').replace(/(\[)?\b([0-9a-f]{7,40})\b(\])?/g, (match, open, s, close) => {
     const hit = findCommit(kb.bySha, s);
     if (hit) return `[[c:${hit.sha}]]`;
-    if (/^\d+$/.test(s)) return match;
-    invented++;
+    // Looks like a commit id only when it mixes digits and letters, or was written as [abc1234].
+    const idLike = (/\d/.test(s) && /[a-f]/.test(s)) || (open && close);
+    if (!idLike) return match;
+    unknown.push(s);
     return `${s} ⚠️(not found in this repository)`;
   });
-  out = out.replace(/`([^`\n]+)`/g, (match, p) => (paths.has(p) ? `[[f:${p}]]` : modules.has(p) ? `[[m:${p}]]` : match));
-  return { text: out, invented };
+  out = out.replace(/`([^`\n]+)`/g, (match, raw) => {
+    const p = raw.replace(/^\.\//, '').replace(/\/$/, '');
+    if (paths.has(p)) return `[[f:${p}]]`;
+    if (modules.has(p)) return `[[m:${p}]]`;
+    if (pastPaths.has(p) || folders.has(p) || baseNames.has(p) || names.has(p)) return match;
+    // Written like a file path (has a folder and an extension) but no such file ever existed here.
+    if (/^[\w.@+-]+(\/[\w.@+\[\]()-]+)+\.[A-Za-z][\w]{0,7}$/.test(p)) { unknown.push(p); return `${match} ⚠️(not found in this repository)`; }
+    return match;
+  });
+  return { text: out, invented: unknown.length, unknown };
+}
+
+/** The commit and file references of an answer, as a short "Sources" line (used when an AI answer cites nothing). */
+export function sourcesLine(text, max = 5) {
+  const refs = [...new Set([...String(text || '').matchAll(/\[\[[cf]:[^\]]+\]\]/g)].map((x) => x[0]))].slice(0, max);
+  return refs.length ? `Sources: ${refs.join(', ')}` : '';
 }
 
 // ===== knowledge =====
@@ -2787,6 +3066,18 @@ export function buildKnowledge(snap, client) {
   };
 
   kb.compare = (base, head) => client.compare(base, head);
+
+  /** Git engine only: commits whose changes add or remove a piece of text (cached). Null in GitHub-API mode. */
+  const codeSearches = new Map();
+  kb.searchCode = client.searchCode ? (term) => {
+    const key = String(term).toLowerCase();
+    if (!codeSearches.has(key)) {
+      const p = client.searchCode(term);
+      codeSearches.set(key, p);
+      p.catch(() => codeSearches.delete(key));
+    }
+    return codeSearches.get(key);
+  } : null;
 
   /** Make sure we know which files every commit touched (instant in git mode). */
   kb.ensureIndex = async () => {
@@ -3140,7 +3431,11 @@ export function purposeOf({ repo = {}, tree = [], contents = {}, stack = [] }) {
   const has = (re) => tree.some((f) => re.test(f.path) && !isIgnoredPath(f.path));
   const signals = [];
   let kind;
-  if (names.has('Arduino') || names.has('PlatformIO') || kinds.has('Hardware library')) { kind = 'an electronics / microcontroller project'; signals.push('Arduino or firmware files'); }
+  // Firmware must be a real share of the code: one stray sketch does not make a web app an electronics project.
+  const codeFiles = tree.filter((f) => !isIgnoredPath(f.path) && /\.(ino|c|cpp|h|hpp|py|js|jsx|ts|tsx|java|go|rs|cs|php|rb|kt)$/i.test(f.path));
+  const firmware = codeFiles.filter((f) => /\.(ino|c|cpp|h|hpp)$/i.test(f.path)).length;
+  const mostlyFirmware = firmware > 0 && firmware >= codeFiles.length * 0.3;
+  if ((names.has('Arduino') && mostlyFirmware) || names.has('PlatformIO') || kinds.has('Hardware library')) { kind = 'an electronics / microcontroller project'; signals.push('Arduino or firmware files'); }
   else if (kinds.has('Mobile app')) { kind = 'a mobile app'; signals.push('mobile framework in the dependencies'); }
   else if (kinds.has('Full-stack framework')) { kind = 'a full-stack web app'; signals.push(`${stack.find((s) => s.kind === 'Full-stack framework').name} framework`); }
   else if (kinds.has('Front-end framework') && kinds.has('Back-end framework')) { kind = 'a full-stack web app with a separate front end and back end'; signals.push('both front-end and back-end frameworks'); }

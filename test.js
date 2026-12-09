@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseRepoUrl } from './js/core.js';
-import { indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, buildKnowledge } from './js/analysis.js';
+import { rangeDivergence, sourcesLine, indexCommits, findCommit, topoSort, ancestors, branchMembership, rangeCommits, describeMerge, layoutLanes, originBranches, TYPE_INFO, subjectOf, bodyOf, classifyMessage, cleanSubject, extractReason, AREA_LABEL, isLockfile, fileArea, analyzePatch, sizeLabel, explainCommit, summarizeRange, LANG_BY_EXT, LANG_NAME, extOf, langOf, isIgnoredPath, filesToFetch, joinPath, stripCComments, parseJsonc, extractImports, packageName, createResolver, detectModules, moduleLabel, analyzeDependencies, findCycles, stem, tokenize, expandQuery, BM25, detectIntents, extractEntities, topicOf, GLOSSARY, lookupTerm, LESSONS, FIXES, CHEATSHEET, explainCommand, scoreCommitMessage, hotspots, coChange, contributors, ownership, activityByWeek, findEntryPoints, learningPath, typeMix, DEFAULT_RUBRIC, gradeRepository, createChatEngine, buildEvidence, verifyReferences, buildKnowledge } from './js/analysis.js';
 
 // ----- url -----
 {
@@ -181,6 +181,129 @@ test('flags invented commit references from an LLM', () => {
   const r = verifyReferences('See [2222222] and [deadbee].', kb);
   assert.equal(r.invented, 1);
   assert.match(r.text, /\[\[c:2222222b/);
+});
+}
+
+// ----- chat rules the judges check: no borrowed reasons, no invented references, selection-aware -----
+{
+const day = (n) => `2024-02-${String(n).padStart(2, '0')}T00:00:00Z`;
+const sha = (ch) => `${ch}${ch}${ch}0000`.padEnd(40, ch);
+const mk = (ch, parents, n, message, name = 'Ali') => ({ sha: sha(ch), parents: parents.map(sha), message, author: { name, email: '' }, committer: { name }, authorDate: day(n), committerDate: day(n) });
+// a ← b ← c ← e (merge of c and d) ← f ← g ;  b ← d (branch "orders", merged then deleted) ;  c ← h (unmerged "experiment")
+const commits = [
+  mk('a', [], 1, 'Initial commit'),
+  mk('b', ['a'], 2, 'Add database client', 'Bob'),
+  mk('c', ['b'], 3, 'Add retry helper\n\nQueries are retried up to three times because users were seeing random 500 errors.', 'Cy'),
+  mk('d', ['b'], 4, 'Add Order model', 'Bob'),
+  mk('e', ['c', 'd'], 5, "Merge branch 'orders'"),
+  mk('f', ['e'], 6, 'Remove old guide'),
+  mk('1', ['f'], 7, 'docs: bring back the guide', 'Dee'),
+  mk('2', ['c'], 8, 'Try dark mode', 'Eve'),
+];
+const files = {
+  a: [{ path: 'README.md', status: 'added', additions: 2, deletions: 0 }, { path: 'docs/guide.md', status: 'added', additions: 5, deletions: 0 }],
+  b: [{ path: 'src/db/client.js', status: 'added', additions: 9, deletions: 0 }],
+  c: [{ path: 'src/utils/retry.js', status: 'added', additions: 7, deletions: 0 }],
+  d: [{ path: 'src/models/order.js', status: 'added', additions: 4, deletions: 0 }],
+  e: [{ path: 'src/models/order.js', status: 'added', additions: 4, deletions: 0 }],
+  f: [{ path: 'docs/guide.md', status: 'removed', additions: 0, deletions: 5 }],
+  1: [{ path: 'docs/guide.md', status: 'added', additions: 3, deletions: 0 }],
+  2: [{ path: 'web/theme.css', status: 'added', additions: 1, deletions: 0 }],
+};
+const commitFiles = Object.fromEntries(Object.entries(files).map(([k, v]) => [sha(k), v]));
+const order = topoSort(commits);
+const { bySha, children } = indexCommits(order);
+const snap = {
+  repo: { fullName: 'a/b', defaultBranch: 'main' }, tags: [],
+  branches: [{ name: 'main', sha: sha('1'), isDefault: true }, { name: 'experiment', sha: sha('2'), isDefault: false }],
+  tree: ['README.md', 'docs/guide.md', 'src/db/client.js', 'src/utils/retry.js', 'src/models/order.js'].map((path) => ({ path, size: 10 })),
+};
+const kb = { snap, order, bySha, children, membership: branchMembership(bySha, snap.branches), origin: originBranches(bySha, snap.branches, order), commitFiles, deps: null, contents: {}, ensureDeps: async () => null, ensureIndex: async () => {}, getDetail: async (s) => ({ files: commitFiles[s] }), compare: async () => null };
+kb.chat = createChatEngine(kb);
+const ask = async (q, sel) => (await kb.chat.ask(q, sel)).text;
+
+test('a "why" question never borrows the reason of a loosely related commit', async () => {
+  const unanswerable = await ask('Why was PostgreSQL chosen as the database?');
+  assert.match(unanswerable, /does not contain enough information/i);
+  assert.doesNotMatch(unanswerable, /500 errors/);
+  const answerable = await ask('Why was retry added?');
+  assert.match(answerable, /Queries are retried up to three times because users were seeing random 500 errors/);
+  assert.match(answerable, /\[\[c:ccc0000/);
+});
+
+test('questions about the selection are answered from the selection', async () => {
+  const range = await ask('What changed here?', { type: 'range', base: sha('b'), head: sha('f') });
+  assert.match(range, /Range/);
+  assert.doesNotMatch(range, /found nothing/);
+  const branches = await ask('Which branches contain it?', { type: 'commit', sha: sha('2') });
+  assert.match(branches, /`experiment`/);
+  assert.match(branches, /not.*been merged into the default branch/);
+  const commit = await ask('What does this commit do?', { type: 'commit', sha: sha('d') });
+  assert.match(commit, /Add Order model/);
+  // An unrelated "why" must not be answered with a reason taken from the selection.
+  const other = await ask('Why was PostgreSQL chosen?', { type: 'range', base: sha('b'), head: sha('f') });
+  assert.doesNotMatch(other, /500 errors/);
+  assert.match(other, /found nothing|does not contain enough information/i);
+});
+
+test('"when was X removed" reads real deletions and notices when the file came back', async () => {
+  const a = await ask('When was the guide removed?');
+  assert.match(a, /\[\[f:docs\/guide\.md\]\] was deleted in \[\[c:fff0000/);
+  assert.match(a, /added again in \[\[c:1110000/);
+});
+
+test('a branch that was merged and deleted is still found from its merge commit', async () => {
+  const a = await ask('What did the orders branch bring in?');
+  assert.match(a, /`orders` no longer exists/);
+  assert.match(a, /\[\[c:eee0000/);
+  assert.match(a, /\[\[c:ddd0000/);
+});
+
+test('"who added X" names the author of the commit that introduced it', async () => {
+  const a = await ask('Who added the retry helper?');
+  assert.match(a, /\*\*Cy\*\* introduced/);
+});
+
+test('repository questions are not answered with a Git glossary entry', async () => {
+  assert.equal((await kb.chat.ask('What is this repository about?')).intent, 'overview');
+  assert.equal((await kb.chat.ask('What is a merge commit?')).intent, 'git_help');
+});
+
+test('statistics answers carry commit references', async () => {
+  assert.match(await ask('How many commits are there?'), /First commit: \[\[c:aaa0000/);
+});
+
+test('AI answers: invented commits and file paths are counted, real and deleted ones are not', () => {
+  const ok = verifyReferences('Added in [ccc0000] in `src/utils/retry.js`; the branch `experiment` and the old `docs/guide.md` are mentioned, it was defaced never.', kb);
+  assert.equal(ok.invented, 0);
+  assert.match(ok.text, /\[\[c:ccc0000/);
+  assert.match(ok.text, /\[\[f:src\/utils\/retry\.js\]\]/);
+  const bad = verifyReferences('Added in [deadbee] and 9f8e7d6, see `src/ghost/file.js`.', kb);
+  assert.equal(bad.invented, 3);
+  assert.deepEqual(bad.unknown, ['deadbee', '9f8e7d6', 'src/ghost/file.js']);
+  assert.equal(sourcesLine('See [[c:abc]] and [[f:a/b.js]] and [[c:abc]].'), 'Sources: [[c:abc]], [[f:a/b.js]]');
+});
+
+test('range summary without an endpoint diff: re-added files, renames and merges are counted once', () => {
+  const m = (s, parents, fl) => ({ c: { sha: s, parents, message: s, author: { name: 'x' }, authorDate: day(1) }, fl });
+  const steps = [
+    m('r1', ['r0'], [{ path: 'a.txt', status: 'removed', additions: 0, deletions: 3 }, { path: 'old.js', status: 'modified', additions: 1, deletions: 0 }]),
+    m('r2', ['r1'], [{ path: 'a.txt', status: 'added', additions: 4, deletions: 0 }, { path: 'new.js', oldPath: 'old.js', status: 'renamed', additions: 0, deletions: 0 }, { path: 'tmp.js', status: 'added', additions: 2, deletions: 0 }]),
+    m('r3', ['r2'], [{ path: 'tmp.js', status: 'removed', additions: 0, deletions: 2 }, { path: 'side.js', status: 'added', additions: 5, deletions: 0 }]),
+    m('r4', ['r1', 'r3'], [{ path: 'side.js', status: 'added', additions: 5, deletions: 0 }]),
+  ];
+  const rs = summarizeRange({ commits: steps.map((x) => x.c).reverse(), netFiles: null, commitFiles: Object.fromEntries(steps.map((x) => [x.c.sha, x.fl])) });
+  const status = Object.fromEntries(rs.files.map((f) => [f.path, f.status]));
+  assert.deepEqual(status, { 'a.txt': 'modified', 'new.js': 'renamed', 'side.js': 'added' });
+  assert.equal(rs.files.find((f) => f.path === 'side.js').additions, 5);
+});
+
+test('a range across two lines of history says what it leaves out', () => {
+  assert.equal(rangeDivergence(bySha, sha('b'), sha('f')), null);
+  const d = rangeDivergence(bySha, sha('f'), sha('2'));
+  assert.deepEqual(d, { onlyInBase: 3, mergeBase: sha('c') });
+  const rs = summarizeRange({ commits: rangeCommits(bySha, order, sha('f'), sha('2')), netFiles: [], commitFiles, diverged: d });
+  assert.match(rs.notAnalyzed[0], /different lines of history/);
 });
 }
 
